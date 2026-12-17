@@ -22,6 +22,11 @@ Thumbs.db
 .env
 .venv/
 
+# Model training (datasets live outside the repo; see training/README.md)
+runs/
+yolo*.pt
+*.cache
+
 # Old (v0.1) app runtime folders
 logs/
 flask_outputs/
