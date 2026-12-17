@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     # Default PPE policy (cameras and zones can override it in cameras.yaml)
     required_ppe: str = Field("helmet,vest", validation_alias=_alias("SAFEEYE_REQUIRED_PPE", "REQUIRED_PPE"))
     checked_ppe: str = "helmet,vest,shoes"
+    # "Missing PPE" (person seen, item not seen) is only judged for people at least this tall,
+    # as a fraction of the frame height: smaller people are too far away to see a helmet.
+    missing_min_person_height: float = Field(0.15, ge=0.0, le=1.0)
 
     # Event pipeline
     min_violation_seconds: float = 3.0   # a violation must last this long to become an event

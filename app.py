@@ -229,7 +229,9 @@ def page_test_image():
     detector = get_image_detector()
     detector.conf = conf
     dets = detector.detect(frame)
-    violations = evaluate_frame_rules(dets, settings.default_required, settings.default_checked)
+    violations = evaluate_frame_rules(dets, settings.default_required, settings.default_checked,
+                                      frame_size=(frame.shape[1], frame.shape[0]),
+                                      min_person_height=settings.missing_min_person_height)
     out = draw_detections(frame, dets)
     for v in violations:
         x1, y1, x2, y2 = v["box"]

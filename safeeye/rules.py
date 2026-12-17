@@ -45,11 +45,21 @@ PPE_ITEMS: Dict[str, Tuple[str, Optional[str], str]] = {
 }
 
 ALL_ITEMS = frozenset(PPE_ITEMS)
+
+# Class order of the v2 model. training/prepare_dataset.py writes labels in this order,
+# so never reorder it: add new classes at the end.
+V2_CLASSES: Tuple[str, ...] = (
+    "person", "helmet", "no_helmet", "vest", "no_vest",
+    "shoes", "no_shoes", "gloves", "no_gloves", "goggles",
+)
 # Absence counts as a violation only for these (needs a person box).
 DEFAULT_REQUIRED = frozenset({"helmet", "vest"})
 # An explicit "No-X" detection counts as a violation for these.
 # Gloves/goggles are task-specific: enable them per camera or zone.
 DEFAULT_CHECKED = frozenset({"helmet", "vest", "shoes"})
+# Items worn on the head / feet: "missing" is not judged when that end of the person is cut off.
+HEAD_ITEMS = frozenset({"helmet", "goggles", "mask"})
+FEET_ITEMS = frozenset({"shoes"})
 
 
 def canonical_label(label: str) -> Optional[str]:
@@ -91,20 +101,44 @@ def _dedupe(boxes: List[Dict], thresh: float = 0.6) -> List[Dict]:
     return kept
 
 
+def can_judge_missing(item: str, person_box: List[int], frame_size: Optional[Tuple[int, int]],
+                      min_person_height: float = 0.0, edge_margin: float = 0.02) -> bool:
+    """Is the person seen well enough to say an item is *missing* (not just undetected)?
+
+    A small, far-away person or a head/feet cut off by the frame edge would otherwise
+    raise "missing helmet/shoes" alerts for PPE the camera simply cannot see.
+    """
+    if not frame_size:
+        return True
+    w, h = frame_size
+    x1, y1, x2, y2 = person_box
+    if h > 0 and (y2 - y1) < min_person_height * h:
+        return False
+    if item in HEAD_ITEMS and y1 <= edge_margin * h:
+        return False
+    if item in FEET_ITEMS and y2 >= (1 - edge_margin) * h:
+        return False
+    return True
+
+
 def evaluate_frame_rules(
     detections: List[Dict],
     required: Optional[Iterable[str]] = None,
     checked: Optional[Iterable[str]] = None,
     min_containment: float = 0.5,
+    frame_size: Optional[Tuple[int, int]] = None,
+    min_person_height: float = 0.0,
 ) -> List[Dict]:
     """Return PPE violations for one frame.
 
     For each person, an item is a violation when:
       - the item is in `checked` and the model sees its negative class (e.g. "No-Helmet")
         on the person with higher confidence than the positive class, or
-      - the item is in `required` and nothing (positive or negative) is seen on the person.
+      - the item is in `required`, nothing (positive or negative) is seen on the person,
+        and the person is seen well enough to judge (see `can_judge_missing`; needs
+        `frame_size` = (width, height) to apply).
     A box is "on" a person when most of it lies inside the (slightly expanded) person box.
-    Negative detections that match no person are reported too (the current model
+    Negative detections that match no person are reported too (the v1 model
     rarely detects people).
     """
     required = DEFAULT_REQUIRED if required is None else frozenset(required)
@@ -134,7 +168,8 @@ def evaluate_frame_rules(
                     "track_id": p.get("track_id"), "box": p["box"]}
             if neg_d is not None and item in checked and neg_d.get("conf", 0) >= (pos_d or {}).get("conf", 0):
                 violations.append({**base, "reason": "detected", "conf": neg_d.get("conf", 0.0)})
-            elif pos_d is None and neg_d is None and item in required:
+            elif (pos_d is None and neg_d is None and item in required
+                  and can_judge_missing(item, p["box"], frame_size, min_person_height)):
                 violations.append({**base, "reason": "missing", "conf": p.get("conf", 0.0)})
 
     # Negative detections with no matching person box.
@@ -146,3 +181,18 @@ def evaluate_frame_rules(
                 violations.append({"type": vtype, "item": item, "reason": "detected", "person_id": None,
                                    "track_id": d.get("track_id"), "box": d["box"], "conf": d.get("conf", 0.0)})
     return violations
+
+
+def model_capabilities(names: Iterable[str]) -> Dict:
+    """What a model's class names let the rule engine do.
+
+    Returns {"mapping": {model name: canonical or None}, "unknown": [...], "has_person": bool,
+             "items": {item: {"positive": bool, "negative": bool}}}.
+    Without a person class, "missing PPE" checks cannot run: only explicit "No-X" detections count.
+    """
+    mapping = {str(n): canonical_label(str(n)) for n in names}
+    found = {c for c in mapping.values() if c}
+    items = {item: {"positive": pos in found, "negative": bool(neg) and neg in found}
+             for item, (pos, neg, _) in PPE_ITEMS.items()}
+    return {"mapping": mapping, "unknown": sorted(n for n, c in mapping.items() if c is None),
+            "has_person": "person" in found, "items": items}

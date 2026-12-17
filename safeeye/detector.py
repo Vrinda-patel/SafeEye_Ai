@@ -7,6 +7,8 @@ from typing import Dict, List
 
 import numpy as np
 
+from .rules import model_capabilities
+
 log = logging.getLogger(__name__)
 
 
@@ -20,6 +22,12 @@ class Detector:
         self.conf, self.iou, self.imgsz = conf, iou, imgsz
         self.track, self.tracker = track, tracker
         log.info("Model loaded: %s (%d classes, tracking=%s)", Path(model_path).name, len(self.names), track)
+        caps = model_capabilities(self.names.values())
+        if caps["unknown"]:
+            log.warning("Model classes the rules do not use: %s", ", ".join(caps["unknown"]))
+        if not caps["has_person"]:
+            log.warning("Model has no 'person' class: only explicit No-X detections raise violations "
+                        "(missing-PPE checks are off). Model v2 fixes this.")
 
     def detect(self, frame: np.ndarray) -> List[Dict]:
         kwargs = dict(conf=self.conf, iou=self.iou, imgsz=self.imgsz, verbose=False)
