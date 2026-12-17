@@ -32,8 +32,15 @@ from dotenv import load_dotenv # type: ignore
 load_dotenv()
 
 # ----------------- Config -----------------
-BASE_DIR = Path(os.getenv("PROJECT_ROOT", r"D:\Desktop\coding\Flask_app")).resolve()
-MODEL_PATH = os.getenv("MODEL_PATH", r"D:\desktop\coding\Flask_app\model\best.pt")
+# Defaults are relative to this file, so the app runs on any machine.
+APP_DIR = Path(__file__).resolve().parent
+DEFAULT_MODEL_PATH = APP_DIR / "model" / "best.pt"
+
+BASE_DIR = Path(os.getenv("PROJECT_ROOT") or APP_DIR).resolve()
+MODEL_PATH = os.getenv("MODEL_PATH") or str(DEFAULT_MODEL_PATH)
+if not Path(MODEL_PATH).exists() and DEFAULT_MODEL_PATH.exists():
+    print(f"[WARN] MODEL_PATH '{MODEL_PATH}' not found; using bundled model {DEFAULT_MODEL_PATH}")
+    MODEL_PATH = str(DEFAULT_MODEL_PATH)
 
 # Folders
 UPLOAD_DIR = BASE_DIR / "flask_uploads"
@@ -205,33 +212,101 @@ def annotate_frame_with_model(frame: np.ndarray, conf: float = None, iou: float 
     return out, detections
 
 # ---------- Rule engine ----------
-def evaluate_frame_rules(detections: List[Dict]) -> List[Dict]:
-    """Detect missing PPE per person."""
+# Exact mapping from model class names (lower-cased) to canonical names.
+# Exact lookup on purpose: substring matching made "no-helmet" count as a
+# helmet being worn, which hid real violations.
+CLASS_MAP: Dict[str, str] = {
+    "person": "person",
+    "helmet": "helmet", "hardhat": "helmet", "hard-hat": "helmet",
+    "no-helmet": "no_helmet", "no-hardhat": "no_helmet", "no_helmet": "no_helmet",
+    "vest": "vest", "safety vest": "vest", "safety-vest": "vest",
+    "no-vest": "no_vest", "no-safety vest": "no_vest", "no_vest": "no_vest",
+    "shoes": "shoes", "shoe": "shoes", "boots": "shoes", "boot": "shoes", "safety_shoe": "shoes",
+    "no-shoes": "no_shoes", "no_shoes": "no_shoes",
+    "glove": "gloves", "gloves": "gloves",
+    "no-gloves": "no_gloves", "no_gloves": "no_gloves",
+    "glass": "goggles", "glasses": "goggles", "goggles": "goggles", "googles": "goggles",
+    "mask": "mask", "face_mask": "mask", "n95": "mask",
+    "no-mask": "no_mask", "no_mask": "no_mask",
+}
+
+# item -> (positive class, negative class or None, violation label)
+PPE_ITEMS: Dict[str, Tuple[str, Optional[str], str]] = {
+    "helmet": ("helmet", "no_helmet", "No Helmet"),
+    "vest": ("vest", "no_vest", "No Vest"),
+    "shoes": ("shoes", "no_shoes", "No Shoes"),
+    "gloves": ("gloves", "no_gloves", "No Gloves"),
+    "goggles": ("goggles", None, "No Goggles"),
+    "mask": ("mask", "no_mask", "No Mask"),
+}
+
+def _env_set(name: str, default: str) -> set:
+    return {s.strip().lower() for s in os.getenv(name, default).split(",") if s.strip()}
+
+# Items whose absence on a person is a violation. Feet and hands are often
+# out of frame, so by default those are flagged only when the model actively
+# sees "No-Shoes" / "No-Gloves" (any item with a negative class always is).
+REQUIRED_PPE = _env_set("REQUIRED_PPE", "helmet,vest")
+
+def canonical_label(label: str) -> Optional[str]:
+    return CLASS_MAP.get(label.strip().lower())
+
+def containment(inner: List[int], outer: List[int]) -> float:
+    """Fraction of `inner` box area that lies inside `outer` box."""
+    w = max(0, min(inner[2], outer[2]) - max(inner[0], outer[0]))
+    h = max(0, min(inner[3], outer[3]) - max(inner[1], outer[1]))
+    area = max(1, (inner[2] - inner[0]) * (inner[3] - inner[1]))
+    return (w * h) / area
+
+def _expand(box: List[int], frac: float = 0.15) -> List[int]:
+    """Grow a person box a little (helmets often stick out above the box)."""
+    w, h = box[2] - box[0], box[3] - box[1]
+    return [int(box[0] - w * frac), int(box[1] - h * frac), int(box[2] + w * frac), int(box[3] + h * frac)]
+
+def _dedupe(boxes: List[Dict], thresh: float = 0.6) -> List[Dict]:
+    """The model has duplicate classes (PERSON/Person); drop overlapping repeats."""
+    kept: List[Dict] = []
+    for d in sorted(boxes, key=lambda d: d.get("conf", 0), reverse=True):
+        if all(iou_box(d["box"], k["box"]) < thresh for k in kept):
+            kept.append(d)
+    return kept
+
+def evaluate_frame_rules(detections: List[Dict], required: Optional[set] = None,
+                         min_containment: float = 0.5) -> List[Dict]:
+    """Return PPE violations per detected person.
+
+    An item is a violation for a person when:
+      - the model detects the matching negative class (e.g. "No-Helmet") on that person, or
+      - the item is in `required` and no positive item (e.g. "Helmet") is on that person.
+    A box is "on" a person when most of it lies inside the (slightly expanded) person box.
+    """
+    required = REQUIRED_PPE if required is None else required
+    by_cls: Dict[str, List[Dict]] = {}
+    for d in detections:
+        c = canonical_label(d["label"])
+        if c:
+            by_cls.setdefault(c, []).append(d)
+
+    persons = _dedupe(by_cls.get("person", []))
     violations: List[Dict] = []
-    persons = [d for d in detections if d["label"] == "person"]
-    helmets = [d for d in detections if "helmet" in d["label"] or "hardhat" in d["label"]]
-    vests = [d for d in detections if "vest" in d["label"] or "safety vest" in d["label"]]
-    masks = [d for d in detections if "mask" in d["label"] or "n95" in d["label"] or "face_mask" in d["label"]]
-    shoes = [d for d in detections if "shoe" in d["label"] or "boot" in d["label"] or "safety_shoe" in d["label"]]
-
     for pid, p in enumerate(persons):
-        pbox = p["box"]
-        has_helmet = any(iou_box(pbox, h["box"]) > 0.02 for h in helmets)
-        if not has_helmet:
-            violations.append({"type": "No Helmet", "person_id": pid, "person_box": pbox})
+        region = _expand(p["box"])
 
-        has_vest = any(iou_box(pbox, v["box"]) > 0.01 for v in vests)
-        if not has_vest:
-            violations.append({"type": "No Vest", "person_id": pid, "person_box": pbox})
+        def on_person(cls: Optional[str]) -> bool:
+            return bool(cls) and any(containment(d["box"], region) >= min_containment
+                                     for d in by_cls.get(cls, []))
 
-        has_mask = any(iou_box(pbox, m["box"]) > 0.01 for m in masks)
-        if not has_mask:
-            violations.append({"type": "No Mask", "person_id": pid, "person_box": pbox})
+        for item, (pos, neg, vtype) in PPE_ITEMS.items():
+            if on_person(neg) or (item in required and not on_person(pos)):
+                violations.append({"type": vtype, "person_id": pid, "person_box": p["box"]})
 
-        has_shoes = any(iou_box(pbox, s["box"]) > 0.01 for s in shoes)
-        if not has_shoes:
-            violations.append({"type": "No Shoes", "person_id": pid, "person_box": pbox})
-
+    # A negative detection (e.g. a "No-Helmet" head) with no matching person box
+    # is still a violation; don't lose it because the person wasn't detected.
+    regions = [_expand(p["box"]) for p in persons]
+    for item, (pos, neg, vtype) in PPE_ITEMS.items():
+        for d in _dedupe(by_cls.get(neg, [])) if neg else []:
+            if not any(containment(d["box"], r) >= min_containment for r in regions):
+                violations.append({"type": vtype, "person_id": None, "person_box": d["box"]})
     return violations
 
 # ---------- Email alert helper ----------
