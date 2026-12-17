@@ -10,9 +10,11 @@ Simple, user-friendly AI-powered PPE detection system.
 
 ## Quick Start
 
-1. **Install dependencies:**
+1. **Create a virtual environment and install dependencies:**
 ```bash
-pip install -r requirements.txt
+python -m venv .venv
+.venv\Scripts\activate          # Windows  (Linux/macOS: source .venv/bin/activate)
+pip install -r requirements-dev.txt
 ```
 
 2. **Run the app:**
@@ -22,7 +24,7 @@ streamlit run app.py
 
 Or double-click `run_streamlit.bat` on Windows.
 
-The app will open at `http://localhost:8503` (default port)
+The app will open at `http://localhost:8501` (default port)
 
 ## Usage
 
@@ -48,20 +50,20 @@ The app will open at `http://localhost:8503` (default port)
 
 ## Configuration
 
-Create a `.env` file (optional):
-```
-PROJECT_ROOT=D:\Desktop\coding\Flask_app
-MODEL_PATH=D:\desktop\coding\Flask_app\model\best.pt
-STREAM_CONF=0.25
-STREAM_IOU=0.45
-```
+Optional: copy `.env.example` to `.env` and fill it in. **Never commit `.env`** (it is git-ignored).
+By default the app uses this folder and `model/best.pt`, so no paths are needed.
+
+`REQUIRED_PPE` (default `helmet,vest`) lists the items whose absence counts as a violation.
+Other items (shoes, gloves, mask) are flagged only when the model sees an explicit
+"No-…" class, because feet and hands are often out of frame.
+
+Run the rule tests with `python -m pytest -q`.
 
 ## Troubleshooting
 
 **Port already in use:**
-- Check what's using the port: `netstat -ano | findstr :8503`
-- Kill the process or change port in `.streamlit/config.toml`
-- Or specify a different port: `streamlit run app.py --server.port 8504`
+- Check what's using the port: `netstat -ano | findstr :8501`
+- Or specify a different port: `streamlit run app.py --server.port 8502`
 
 **Model not loading:**
 - Check model path in `.env` or default location
@@ -69,16 +71,20 @@ STREAM_IOU=0.45
 
 **PyTorch warnings:**
 - These are harmless and can be ignored
-- The app uses polling file watcher to minimize the
+- The app uses the polling file watcher to minimize them
+
 ## File Structure
 
 ```
-Flask_app/
-├── app.py              # Main application (single file)
-├── utils.py            # Shared utilities
-├── requirements.txt    # Dependencies
-└── .streamlit/
-    └── config.toml     # Streamlit configuration
+SafeEye_Ai/
+├── app.py                # Streamlit UI (single file)
+├── utils.py              # Model loading, inference, violation rules, DB, email
+├── model/best.pt         # Trained YOLOv8n PPE model
+├── tests/                # Rule-engine tests (python -m pytest -q)
+├── requirements.txt      # Runtime dependencies
+├── requirements-dev.txt  # + test tools
+├── .env.example          # Config template (copy to .env, never commit .env)
+└── CHANGELOG.md
 ```
 
 ## Notes
