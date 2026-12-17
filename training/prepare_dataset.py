@@ -37,7 +37,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from safeeye.rules import V2_CLASSES, canonical_label, iou_box  # noqa: E402
+from safeeye.rules import V2_CLASSES, canonical_label, containment, iou_box  # noqa: E402
 
 log = logging.getLogger("prepare")
 
@@ -46,6 +46,10 @@ SPLIT_ALIASES = {"train": "train", "valid": "val", "val": "val", "validation": "
 SPLIT_PRIORITY = {"test": 0, "val": 1, "train": 2}  # lower wins when a photo is in several splits
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 PERSON = V2_CLASSES.index("person")
+# An automatic person box is kept only if one of these lies inside it. Without this, close-ups of
+# feet, legs and gloved hands (common in this data) become "person" boxes, and SafeEye would then
+# flag a "missing helmet" on a foot.
+ANCHOR_CLASSES = frozenset(V2_CLASSES.index(c) for c in ("helmet", "no_helmet", "goggles", "vest", "no_vest"))
 
 # A normalized YOLO box: (class index, x_center, y_center, width, height), all 0..1.
 Box = Tuple[int, float, float, float, float]
@@ -241,8 +245,13 @@ def _split_name(priority: int) -> str:
 
 # ---------------------------------------------------------------- automatic person boxes
 
-def yolo_person_fn(model_name: str, cache_file: Path, min_conf: float = 0.2, imgsz: int = 640) -> PersonFn:
-    """Person detector with a JSON cache keyed by image md5 (inference is slow on CPU)."""
+def yolo_person_fn(model_name: str, cache_file: Path, min_conf: float = 0.2, imgsz: int = 640,
+                   reuse: Sequence[Path] = ()) -> PersonFn:
+    """Person detector with a JSON cache keyed by image md5 (inference is slow on CPU).
+
+    `reuse`: cache files made by other person models; images found there are not detected again
+    (e.g. start with yolo26m, finish faster with yolo26s). `run.provenance` counts images per model.
+    """
     cache: Dict[str, List[List[float]]] = {}
     model_id = Path(model_name).name
     if cache_file.exists():
@@ -250,6 +259,15 @@ def yolo_person_fn(model_name: str, cache_file: Path, min_conf: float = 0.2, img
         if data.get("model") == model_id and data.get("min_conf", 1) <= min_conf:
             cache = data["results"]
             log.info("Person cache: %d images already done (%s)", len(cache), cache_file.name)
+    borrowed: Dict[str, Tuple[str, List[List[float]]]] = {}
+    for f in reuse:
+        data = json.loads(Path(f).read_text(encoding="utf-8"))
+        if data.get("min_conf", 1) > min_conf:
+            log.warning("Not reusing %s: made with min_conf %s > %s", f, data.get("min_conf"), min_conf)
+            continue
+        for h, boxes in data["results"].items():
+            borrowed.setdefault(h, (data.get("model", "?"), boxes))
+        log.info("Reusing %d results made by %s (%s)", len(data["results"]), data.get("model"), Path(f).name)
 
     def save() -> None:
         tmp = cache_file.with_suffix(".tmp")
@@ -258,7 +276,7 @@ def yolo_person_fn(model_name: str, cache_file: Path, min_conf: float = 0.2, img
 
     def run(paths: List[Path]) -> Dict[Path, List[Tuple[float, float, float, float, float]]]:
         hashes = {p: md5_file(p) for p in paths}
-        todo = [p for p in paths if hashes[p] not in cache]
+        todo = [p for p in paths if hashes[p] not in cache and hashes[p] not in borrowed]
         if todo:
             from ultralytics import YOLO
             model = YOLO(model_name)
@@ -281,27 +299,46 @@ def yolo_person_fn(model_name: str, cache_file: Path, min_conf: float = 0.2, img
                     rate = n / (time.time() - t0)
                     log.info("  people: %d/%d images (%.1f img/s, about %.0f min left)",
                              n, len(todo), rate, (len(todo) - n) / max(rate, 1e-6) / 60)
-        return {p: [tuple(v) for v in cache[hashes[p]]] for p in paths}
+        out, provenance = {}, Counter()
+        for p in paths:
+            h = hashes[p]
+            made_by, boxes = (model_id, cache[h]) if h in cache else borrowed[h]
+            out[p] = [tuple(v) for v in boxes]
+            provenance[made_by] += 1
+        run.provenance = dict(provenance)
+        return out
 
     return run
 
 
 def add_persons(items: List[Item], person_fn: PersonFn, conf: float, min_size: float = 0.01,
-                match_iou: float = 0.5) -> int:
-    """Add detected people as person boxes unless a labelled person box is already there."""
+                match_iou: float = 0.5, require_anchor: bool = True) -> Tuple[int, Counter]:
+    """Add detected people as person boxes unless a labelled person box is already there.
+
+    With `require_anchor`, a box is kept only if a head or vest label (ANCHOR_CLASSES) lies inside it.
+    Returns (boxes added, skipped boxes by reason).
+    """
     found = person_fn([it.image for it in items])
-    added = 0
+    added, skipped = 0, Counter()
     for it in items:
         existing = [_xyxy(b) for b in it.boxes if b[0] == PERSON]
+        anchors = [_xyxy(b) for b in it.boxes if b[0] in ANCHOR_CLASSES]
         for c, x1, y1, x2, y2 in found.get(it.image, []):
             if c < conf or (x2 - x1) < min_size or (y2 - y1) < min_size:
                 continue
             if any(iou_box(_scaled((x1, y1, x2, y2)), _scaled(e)) >= match_iou for e in existing):
+                skipped["already_labelled"] += 1
                 continue
+            if require_anchor:
+                w, h = x2 - x1, y2 - y1
+                region = _scaled((x1 - 0.15 * w, y1 - 0.15 * h, x2 + 0.15 * w, y2 + 0.15 * h))
+                if not any(containment(_scaled(a), region) >= 0.5 for a in anchors):
+                    skipped["no_head_or_vest_inside"] += 1
+                    continue
             it.boxes.append((PERSON, (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1))
             it.auto_persons.append((c, x1, y1, x2, y2))
             added += 1
-    return added
+    return added, skipped
 
 
 def _xyxy(b: Box) -> Tuple[float, float, float, float]:
@@ -415,9 +452,15 @@ def write_readme(out: Path, report: Dict) -> None:
              "|---|---|" + "---|" * len(V2_CLASSES)]
     for split, s in report["splits"].items():
         lines.append(f"| {split} | {s['images']} | " + " | ".join(str(s["boxes"][c]) for c in V2_CLASSES) + " |")
-    lines += ["", f"Person boxes added automatically: {report['persons']['added']} "
-                  f"(model {report['persons']['model']}, confidence >= {report['persons']['conf']}). "
-                  "They are machine-made: check review/*.jpg before trusting them.", "",
+    persons = report["persons"]
+    if persons["model"]:
+        by_model = persons.get("images_by_model") or {persons["model"]: report["kept_images"]}
+        lines += ["", f"Person boxes added automatically: {persons['added']} (confidence >= {persons['conf']}; "
+                      "images per model: " + ", ".join(f"{m} {n}" for m, n in by_model.items()) + "). "
+                      "They are machine-made: check review/*.jpg before trusting them."]
+    else:
+        lines += ["", "No person boxes were added automatically."]
+    lines += ["",
               "## Sources and licences", ""]
     for name, src in report["sources"].items():
         lic = src.get("license") or "unknown licence: check before sharing"
@@ -430,7 +473,8 @@ def write_readme(out: Path, report: Dict) -> None:
 # ---------------------------------------------------------------- main
 
 def prepare(sources: List[Tuple[Path, Optional[str], str]], out: Path, person_fn: Optional[PersonFn],
-            person_conf: float = 0.4, person_model: str = "", copy: bool = False, review: bool = True) -> Dict:
+            person_conf: float = 0.4, person_model: str = "", copy: bool = False, review: bool = True,
+            require_anchor: bool = True) -> Dict:
     all_items: List[Item] = []
     source_info: Dict[str, Dict] = {}
     for path, forced, name in sources:
@@ -442,7 +486,7 @@ def prepare(sources: List[Tuple[Path, Optional[str], str]], out: Path, person_fn
     kept, reasons = remove_leaks(all_items)
     log.info("Kept %d of %d images (removed: %s)", len(kept), len(all_items), dict(reasons) or "none")
 
-    added = add_persons(kept, person_fn, person_conf) if person_fn else 0
+    added, skipped = add_persons(kept, person_fn, person_conf, require_anchor=require_anchor) if person_fn else (0, Counter())
     if out.exists():
         for sub in ("images", "labels", "review"):
             shutil.rmtree(out / sub, ignore_errors=True)
@@ -459,7 +503,10 @@ def prepare(sources: List[Tuple[Path, Optional[str], str]], out: Path, person_fn
         "kept_images": len(kept),
         "removed_images": dict(reasons),
         "dropped_labels_by_class": dict(dropped),
-        "persons": {"added": added, "model": person_model if person_fn else None, "conf": person_conf},
+        "persons": {"added": added, "model": person_model if person_fn else None, "conf": person_conf,
+                    "images_by_model": getattr(person_fn, "provenance", None),
+                    "require_head_or_vest_inside": require_anchor,
+                    "skipped": dict(skipped)},
         "splits": stats(kept),
     }
     report["review_sheets"] = review_sheets(kept, out) if (review and added) else []
@@ -477,7 +524,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--person-model", default="yolo26m.pt", help="COCO model used to add person boxes")
     ap.add_argument("--person-conf", type=float, default=0.4, help="minimum confidence for an automatic person box")
     ap.add_argument("--person-cache", type=Path, help="cache file (default: next to --out)")
+    ap.add_argument("--reuse-cache", action="append", type=Path, default=[],
+                    help="person cache of another model to reuse (no new detection for those images); repeatable")
     ap.add_argument("--no-person", action="store_true", help="do not add person boxes")
+    ap.add_argument("--keep-all-persons", action="store_true",
+                    help="keep automatic person boxes even with no head or vest label inside (close-ups of feet, hands)")
     ap.add_argument("--copy", action="store_true", help="copy images instead of hard-linking them")
     ap.add_argument("--zip", action="store_true", help="also write <out>.zip for uploading to Google Drive")
     args = ap.parse_args(argv)
@@ -496,9 +547,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not args.no_person:
         cache = args.person_cache or out.parent / f"person_cache_{Path(args.person_model).stem}.json"
         cache.parent.mkdir(parents=True, exist_ok=True)
-        person_fn = yolo_person_fn(args.person_model, cache)
+        person_fn = yolo_person_fn(args.person_model, cache, reuse=args.reuse_cache)
 
-    report = prepare(sources, out, person_fn, args.person_conf, args.person_model, args.copy)
+    report = prepare(sources, out, person_fn, args.person_conf, args.person_model, args.copy,
+                     require_anchor=not args.keep_all_persons)
     for split, s in report["splits"].items():
         log.info("%-5s %5d images | %s", split, s["images"],
                  ", ".join(f"{c}={n}" for c, n in s["boxes"].items()))

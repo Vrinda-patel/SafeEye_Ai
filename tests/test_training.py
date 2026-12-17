@@ -89,16 +89,23 @@ def test_prepare_adds_person_boxes_once(tmp_path):
     _roboflow_dataset(src)
 
     def fake_people(paths):
-        # one confident person everywhere, one weak one, and one on top of the labelled PERSON box
-        return {p: [(0.9, 0.1, 0.1, 0.4, 0.9), (0.2, 0.6, 0.1, 0.9, 0.9), (0.95, 0.3, 0.1, 0.7, 0.9)]
+        # a confident person around the image centre (where the helmet labels are), a weak one,
+        # and a confident one on the left edge with nothing labelled inside (like a close-up of a foot)
+        return {p: [(0.9, 0.3, 0.1, 0.7, 0.9), (0.2, 0.3, 0.1, 0.7, 0.9), (0.9, 0.0, 0.5, 0.15, 0.95)]
                 for p in paths}
 
     report = prep.prepare([(src, None, "rf")], out, person_fn=fake_people, person_conf=0.4, review=True)
-    # 6 kept images x 2 confident boxes, minus the one that matches the existing PERSON label
-    assert report["persons"]["added"] == 6 * 2 - 1
+    # kept images with a helmet or no_helmet near the centre: a, b(333), leak(test), poly? (no: top-left) -> 3;
+    # the val image already has a PERSON box in the same place, so it is not added again
+    assert report["persons"]["added"] == 3
+    assert report["persons"]["skipped"] == {"no_head_or_vest_inside": 8, "already_labelled": 1}
     val_rows = list(_labels(out, "val").values())[0]
-    assert sum(1 for r in val_rows if V2_CLASSES[int(r[0])] == "person") == 2
+    assert sum(1 for r in val_rows if V2_CLASSES[int(r[0])] == "person") == 1
     assert report["review_sheets"] and (out / "review" / report["review_sheets"][0]).exists()
+
+    loose = prep.prepare([(src, None, "rf")], tmp_path / "loose", person_fn=fake_people, review=False,
+                         require_anchor=False)
+    assert loose["persons"]["added"] == 6 * 2 - 1
 
 
 def test_flat_source_and_split_parsing(tmp_path):
@@ -160,3 +167,19 @@ def test_load_split_reads_prepared_layout(tmp_path):
     images, labels, names = ev.load_split(out, "train")
     assert len(images) == 4 and names == list(V2_CLASSES)
     assert sorted(c for rows in labels.values() for c, _ in rows) == ["helmet", "helmet", "no_helmet", "shoes"]
+
+
+def test_person_cache_reuse_needs_no_model(tmp_path):
+    imgs = []
+    for i in range(2):
+        imgs.append(tmp_path / f"{i}.jpg")
+        _img(imgs[-1], 20 + i)
+    old = tmp_path / "person_cache_yolo26m.json"
+    old.write_text(json.dumps({"model": "yolo26m.pt", "min_conf": 0.2, "results": {
+        prep.md5_file(p): [[0.9, 0.1, 0.1, 0.5, 0.9]] for p in imgs}}))
+    # every image is in the reused cache, so no model is loaded (this would fail: the model file does not exist)
+    run = prep.yolo_person_fn(str(tmp_path / "missing-yolo26s.pt"), tmp_path / "person_cache_yolo26s.json",
+                              reuse=[old])
+    out = run(imgs)
+    assert out[imgs[0]] == [(0.9, 0.1, 0.1, 0.5, 0.9)]
+    assert run.provenance == {"yolo26m.pt": 2}

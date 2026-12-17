@@ -34,11 +34,17 @@ What it does, and why:
 |---|---|
 | Maps the 20 original classes (`Helmet`, `HELMET`, `BOOTS`, `Googles`…) to 10 clean ones: `person, helmet, no_helmet, vest, no_vest, shoes, no_shoes, gloves, no_gloves, goggles` | Duplicate classes split the training signal and confuse the rules. `MASK` (1 label) is dropped. |
 | Keeps every photo in one split only | The export had flipped/rotated/mosaic copies of the same photo in train **and** test, so test scores looked better than reality. 697 copies removed (see `report.json`). |
-| Adds `person` boxes with a COCO-pretrained YOLO26m | The original data had 3 person boxes in 9,154 images, so the model could not tell *who* is missing PPE. |
+| Adds `person` boxes with a COCO-pretrained YOLO detector, kept only when a head or vest label is inside | The original data had 3 person boxes in 9,154 images, so the model could not tell *who* is missing PPE. The head/vest rule drops boxes around close-ups of feet and hands; otherwise SafeEye would flag a "missing helmet" on a foot. Result: 7,246 person boxes. |
 | Writes `review/*.jpg` | Automatic boxes need a human check. |
 
-Takes about 2 hours on a laptop CPU the first time (person detection). The results are cached in
-`datasets/person_cache_yolo26m.json`, so later runs take about 2 minutes.
+Person detection is slow on a laptop CPU: about 2 hours with `yolo26m.pt`, about 40 minutes with
+`yolo26s.pt` (finds almost the same people). Results are cached in `datasets/person_cache_<model>.json`, so later
+runs take about 3 minutes. The current `ppe-v2` was made with both (yolo26m first, then yolo26s for the rest);
+to rebuild it exactly, reuse both caches:
+
+```bat
+.venv\Scripts\python training\prepare_dataset.py --src ..\data --name roboflow-apd --out ..\datasets\ppe-v2 --person-model ..\weights\yolo26s.pt --reuse-cache ..\datasets\person_cache_yolo26m.json --zip
+```
 
 **Spot-check (10 minutes):** open `datasets/ppe-v2/review/`. Green boxes are the automatic people. Look for:
 people with no green box, green boxes on things that are not people, and boxes that cut a person in half.
