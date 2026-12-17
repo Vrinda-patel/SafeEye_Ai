@@ -1,0 +1,42 @@
+# SafeEye camera configuration.
+# Copy this file to config/cameras.yaml and edit it. cameras.yaml is git-ignored
+# because camera URLs often contain passwords.
+#
+# PPE items: helmet, vest, shoes, gloves, goggles, mask
+#   required_ppe: absence on a detected person is a violation
+#   checked_ppe:  an explicit "No-X" detection (e.g. No-Helmet) is a violation
+# Defaults come from SAFEEYE_REQUIRED_PPE / SAFEEYE_CHECKED_PPE (helmet,vest / helmet,vest,shoes).
+
+site:
+  name: Demo site
+
+cameras:
+  # Laptop / USB webcam (0 = first camera, 1 = second, ...)
+  - id: webcam
+    name: Laptop webcam
+    source: 0
+    enabled: true
+
+  # A recorded video, played in a loop. Good for testing and long soak tests.
+  - id: demo-video
+    name: Demo site video
+    source: data/media/demo.mp4
+    loop: true
+    enabled: false
+
+  # Android phone as an IP camera (e.g. the "IP Webcam" app), or real CCTV over RTSP:
+  #   source: rtsp://user:password@192.168.1.20:554/stream1
+  - id: phone
+    name: Phone camera (gate)
+    source: http://192.168.1.50:8080/video
+    enabled: false
+    required_ppe: [helmet, vest]
+    checked_ppe: [helmet, vest, shoes]
+    zones:
+      # Polygon points are fractions of the image: [x, y], 0..1 (top-left is [0, 0]).
+      - name: Welding bay
+        polygon: [[0.0, 0.0], [0.5, 0.0], [0.5, 1.0], [0.0, 1.0]]
+        checked_ppe: [helmet, vest, shoes, gloves, goggles]
+      - name: Site office
+        polygon: [[0.8, 0.0], [1.0, 0.0], [1.0, 0.4], [0.8, 0.4]]
+        ignore: true

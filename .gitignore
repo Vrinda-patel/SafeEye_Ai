@@ -1,13 +1,16 @@
 
-# Runtime data
-logs/
-flask_outputs/
-flask_uploads/
+# Runtime data (database, snapshots, logs, live previews, test videos)
+data/
 *.sqlite
+*.db
+
+# Local camera config (may contain camera passwords)
+config/cameras.yaml
 
 # Python cache
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # Streamlit
 .streamlit/
@@ -18,3 +21,8 @@ Thumbs.db
 # Secrets and local env
 .env
 .venv/
+
+# Old (v0.1) app runtime folders
+logs/
+flask_outputs/
+flask_uploads/

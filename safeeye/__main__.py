@@ -1,0 +1,70 @@
+"""SafeEye command line.
+
+    python -m safeeye run [--ui] [--no-api] [--camera ID ...] [--max-seconds N]   start everything
+    python -m safeeye worker --camera ID [--max-seconds N]      one camera worker
+    python -m safeeye api                                       API only
+    python -m safeeye check                                     show settings, model and cameras
+    python -m safeeye cleanup                                   delete old snapshots now
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="safeeye", description="SafeEye AI PPE monitoring")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="start camera workers + API (+ dashboard)")
+    r.add_argument("--ui", action="store_true", help="also start the dashboard")
+    r.add_argument("--no-api", action="store_true")
+    r.add_argument("--camera", action="append", help="only these camera ids")
+    r.add_argument("--max-seconds", type=float, default=None, help="stop after N seconds (soak tests)")
+    w = sub.add_parser("worker", help="run one camera worker")
+    w.add_argument("--camera", required=True)
+    w.add_argument("--max-seconds", type=float, default=None, help="stop after N seconds (testing)")
+    sub.add_parser("api", help="run the API server")
+    sub.add_parser("check", help="show settings, model classes and cameras")
+    sub.add_parser("cleanup", help="delete snapshots older than the retention period")
+    args = p.parse_args(argv)
+
+    from .config import get_settings
+    from .logging_setup import setup_logging
+
+    settings = get_settings()
+    settings.ensure_dirs()
+
+    if args.cmd == "worker":
+        from .worker import run_worker_cli
+        return run_worker_cli(args.camera, args.max_seconds)
+
+    setup_logging(args.cmd if args.cmd != "run" else "supervisor", settings.logs_dir, settings.log_level)
+    if args.cmd == "run":
+        from .supervisor import run_all
+        return run_all(settings, with_api=not args.no_api, with_ui=args.ui, only=args.camera,
+                       max_seconds=args.max_seconds)
+    if args.cmd == "api":
+        import uvicorn
+        uvicorn.run("safeeye.api:create_app", factory=True, host=settings.api_host, port=settings.api_port)
+        return 0
+    if args.cmd == "cleanup":
+        from .maintenance import cleanup_snapshots
+        print(f"Removed {cleanup_snapshots(settings)} old snapshot folder(s)")
+        return 0
+    if args.cmd == "check":
+        from .cameras import load_cameras
+        print(f"Model:      {settings.model_path} ({'found' if settings.model_path.exists() else 'MISSING'})")
+        print(f"Data dir:   {settings.data_dir}")
+        print(f"Cameras:    {settings.cameras_file}{'' if settings.cameras_file.exists() else ' (missing: using example)'}")
+        print(f"Email:      {'on' if settings.email_configured else 'off'}")
+        print(f"Policy:     required={sorted(settings.default_required)} checked={sorted(settings.default_checked)}")
+        cfg = load_cameras(settings.cameras_file)
+        for c in cfg.cameras:
+            print(f"  - {c.id:<12} {'ON ' if c.enabled else 'off'} {c.name} <- {c.display_source}"
+                  f"{' (zones: ' + ', '.join(z.name for z in c.zones) + ')' if c.zones else ''}")
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -2,7 +2,36 @@
 
 All notable changes to SafeEye AI are listed here.
 
-## [Unreleased] - Phase 0: secure and clean up
+## [0.2.0] - Phase 1: core engine foundation
+
+### Changed (architecture)
+- Split into **worker** (one per camera, runs 24x7 with no UI), **API** (FastAPI) and **dashboard** (Streamlit).
+  The dashboard no longer opens cameras; monitoring continues when the browser is closed.
+- **Supervisor** (`python -m safeeye run`) starts everything and restarts crashed parts with back-off.
+- Logic moved from `utils.py` into the `safeeye/` package (`utils.py` removed).
+
+### Added
+- **Event pipeline:** ByteTrack tracking + a violation must last 3 s + one event per tracked person
+  (not one per frame) + alert cooldown per camera and type.
+- **Camera sources:** webcam, RTSP/HTTP stream (e.g. phone IP-camera app), video file (with loop for soak tests).
+  Live sources use a background reader (always newest frame). Automatic reconnect 2 s → 60 s.
+- **Zones** with their own PPE rules or ignored areas; `config/cameras.yaml` with validation.
+- **Database** (SQLAlchemy, SQLite WAL): sites, cameras (status/heartbeat), zones, events (review status), alerts.
+- **Event review:** mark events Real / False alarm in the dashboard or API (training data for Phase 2).
+- **API:** `/health`, cameras, live preview, events (filter, review, snapshot), stats.
+- **Privacy:** faces pixelated (YuNet) in snapshots and live previews; snapshots deleted after 30 days;
+  services bound to localhost by default; camera passwords hidden in DB/UI.
+- Settings via `.env` with `SAFEEYE_*` names (old names still work); `SAFEEYE_EMAIL_ENABLED` switch.
+- Rotating log files per process in `data/logs/`.
+- Tests: 36 (rules, events, zones, pipeline, alerts, API, worker on a real video file, config);
+  GitHub Actions runs them on every push.
+- `start_safeeye.bat` one-click start.
+
+### Fixed
+- Gloves are no longer flagged everywhere by default (task-specific: enable per camera or zone).
+- A stronger "Helmet" detection on the same person now beats a weaker "No-Helmet" one.
+
+## [0.1.1] - Phase 0: secure and clean up
 
 ### Fixed
 - **Violation rules hid real violations.** Labels were matched by substring, so the model's
