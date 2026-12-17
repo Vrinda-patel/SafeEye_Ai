@@ -1,19 +1,13 @@
-"""Tests for the PPE rule engine (run: python -m pytest -q)."""
-import sys
-from pathlib import Path
+"""Tests for the PPE rule engine."""
+from conftest import det
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from utils import evaluate_frame_rules, canonical_label  # noqa: E402
+from safeeye.rules import canonical_label, evaluate_frame_rules
 
 PERSON = [100, 100, 200, 400]
 HEAD = [130, 90, 170, 140]      # partly above the person box, like a real helmet
 TORSO = [110, 160, 190, 260]
 FEET = [110, 370, 190, 400]
-
-
-def det(label, box, conf=0.9):
-    return {"label": label.lower(), "box": box, "conf": conf}
+HANDS = [100, 250, 130, 280]
 
 
 def types(violations):
@@ -24,6 +18,7 @@ def test_no_helmet_class_is_a_violation_not_a_helmet():
     # The original bug: "no-helmet" contains "helmet" and was counted as wearing one.
     v = evaluate_frame_rules([det("Person", PERSON), det("No-Helmet", HEAD), det("Vest", TORSO)])
     assert types(v) == ["No Helmet"]
+    assert v[0]["reason"] == "detected" and v[0]["item"] == "helmet"
 
 
 def test_no_vest_and_no_shoes_classes_are_violations():
@@ -40,7 +35,7 @@ def test_fully_equipped_worker_has_no_violations():
 
 def test_missing_required_item_is_flagged_but_mask_is_not_by_default():
     v = evaluate_frame_rules([det("Person", PERSON), det("Vest", TORSO)])
-    assert types(v) == ["No Helmet"]  # no "No Mask" spam
+    assert types(v) == ["No Helmet"] and v[0]["reason"] == "missing"
 
 
 def test_ppe_on_another_person_does_not_count():
@@ -56,14 +51,38 @@ def test_duplicate_person_classes_count_once():
 
 
 def test_negative_detection_without_person_still_reported():
-    v = evaluate_frame_rules([det("No-Helmet", HEAD)])
-    assert types(v) == ["No Helmet"] and v[0]["person_id"] is None
+    v = evaluate_frame_rules([det("No-Helmet", HEAD, track_id=7)])
+    assert types(v) == ["No Helmet"] and v[0]["person_id"] is None and v[0]["track_id"] == 7
 
 
 def test_required_items_are_configurable():
     v = evaluate_frame_rules([det("Person", PERSON), det("Helmet", HEAD), det("Vest", TORSO)],
                              required={"helmet", "vest", "mask"})
     assert types(v) == ["No Mask"]
+
+
+def test_gloves_only_flagged_when_checked():
+    dets = [det("No-Gloves", HANDS)]
+    assert evaluate_frame_rules(dets) == []
+    assert types(evaluate_frame_rules(dets, checked={"gloves"})) == ["No Gloves"]
+
+
+def test_required_item_also_counts_when_explicitly_missing():
+    # required implies checked: an explicit No-X is a violation even if not in `checked`
+    v = evaluate_frame_rules([det("No-Gloves", HANDS)], required={"gloves"}, checked=set())
+    assert types(v) == ["No Gloves"]
+
+
+def test_stronger_positive_beats_weaker_negative():
+    v = evaluate_frame_rules([det("Person", PERSON), det("Helmet", HEAD, 0.9), det("No-Helmet", HEAD, 0.4),
+                              det("Vest", TORSO)])
+    assert v == []
+
+
+def test_violation_uses_person_track_id():
+    v = evaluate_frame_rules([det("Person", PERSON, track_id=3), det("No-Helmet", HEAD, track_id=9),
+                              det("Vest", TORSO)])
+    assert v[0]["track_id"] == 3
 
 
 def test_all_model_classes_are_mapped():
