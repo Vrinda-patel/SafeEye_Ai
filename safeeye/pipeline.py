@@ -70,7 +70,8 @@ class Pipeline:
         """`t` = seconds on a steady clock (video time for files); `wall_time` = UTC now."""
         detections = self.detector.detect(frame)
         h, w = frame.shape[:2]
-        violations = evaluate_frame_rules(detections, self.required_all, self.checked_all)
+        violations = evaluate_frame_rules(detections, self.required_all, self.checked_all, frame_size=(w, h),
+                                          min_person_height=self.settings.missing_min_person_height)
         violations = apply_policy(violations, self.policy, self.zones, w, h)
         result = FrameResult(detections, violations)
         for v in self.tracker.update(violations, t):

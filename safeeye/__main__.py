@@ -58,6 +58,15 @@ def main(argv=None) -> int:
         print(f"Cameras:    {settings.cameras_file}{'' if settings.cameras_file.exists() else ' (missing: using example)'}")
         print(f"Email:      {'on' if settings.email_configured else 'off'}")
         print(f"Policy:     required={sorted(settings.default_required)} checked={sorted(settings.default_checked)}")
+        if settings.model_path.exists():
+            from ultralytics import YOLO
+            from .rules import model_capabilities
+            caps = model_capabilities(YOLO(str(settings.model_path)).names.values())
+            can = [i for i, v in caps["items"].items() if v["positive"] or v["negative"]]
+            print(f"Model sees: {', '.join(can) or 'no PPE items'}; person class: "
+                  f"{'yes' if caps['has_person'] else 'NO (missing-PPE checks are off)'}")
+            if caps["unknown"]:
+                print(f"Unused model classes: {', '.join(caps['unknown'])}")
         cfg = load_cameras(settings.cameras_file)
         for c in cfg.cameras:
             print(f"  - {c.id:<12} {'ON ' if c.enabled else 'off'} {c.name} <- {c.display_source}"

@@ -1,7 +1,8 @@
 """Tests for the PPE rule engine."""
 from conftest import det
 
-from safeeye.rules import canonical_label, evaluate_frame_rules
+from safeeye.rules import (V2_CLASSES, can_judge_missing, canonical_label, evaluate_frame_rules,
+                           model_capabilities)
 
 PERSON = [100, 100, 200, 400]
 HEAD = [130, 90, 170, 140]      # partly above the person box, like a real helmet
@@ -91,3 +92,39 @@ def test_all_model_classes_are_mapped():
              'Shoes', 'VEST', 'Vest']
     assert all(canonical_label(n) for n in names)
     assert canonical_label("No-Helmet") == "no_helmet"
+
+
+# ---------------------------------------------------------------- rules with a person class
+
+def _person(box, conf=0.9):
+    return {"label": "person", "conf": conf, "box": box, "track_id": 1}
+
+
+def test_missing_needs_a_person_big_enough_to_judge():
+    far = [_person([500, 300, 520, 360])]  # 60 px tall in a 720 px frame
+    near = [_person([500, 100, 700, 600])]
+    kw = dict(required={"helmet"}, checked=set(), frame_size=(1280, 720), min_person_height=0.15)
+    assert evaluate_frame_rules(far, **kw) == []
+    assert [v["reason"] for v in evaluate_frame_rules(near, **kw)] == ["missing"]
+    # without frame_size the old behaviour is kept
+    assert len(evaluate_frame_rules(far, required={"helmet"}, checked=set())) == 1
+
+
+def test_missing_skips_cut_off_head_and_feet():
+    assert not can_judge_missing("helmet", [100, 0, 300, 700], (1280, 720))     # head cut at the top
+    assert can_judge_missing("shoes", [100, 0, 300, 600], (1280, 720))
+    assert not can_judge_missing("shoes", [100, 100, 300, 720], (1280, 720))    # feet cut at the bottom
+    assert can_judge_missing("vest", [100, 0, 300, 720], (1280, 720))
+    # an explicit No-Helmet is still a violation even when the head touches the edge
+    dets = [_person([100, 0, 300, 700]), {"label": "No-Helmet", "conf": 0.7, "box": [150, 0, 250, 80], "track_id": None}]
+    v = evaluate_frame_rules(dets, required={"helmet"}, checked=set(), frame_size=(1280, 720), min_person_height=0.15)
+    assert [x["reason"] for x in v] == ["detected"]
+
+
+def test_model_capabilities():
+    v1 = model_capabilities(["BOOTS", "Helmet", "MASK", "No-Helmet", "Person", "Weird"])
+    assert v1["has_person"] and v1["unknown"] == ["Weird"]
+    assert v1["items"]["helmet"] == {"positive": True, "negative": True}
+    assert v1["items"]["vest"] == {"positive": False, "negative": False}
+    v2 = model_capabilities(V2_CLASSES)
+    assert v2["unknown"] == [] and all(v2["items"][i]["negative"] for i in ("helmet", "vest", "shoes", "gloves"))
