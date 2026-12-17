@@ -100,6 +100,8 @@ SafeEye_Ai/
 ├── config/cameras.example.yaml
 ├── model/best.pt             # PPE model (YOLOv8n)
 ├── model/face_detection_yunet_2023mar.onnx   # Face detector for privacy (OpenCV Zoo, MIT licence)
+├── training/                 # Model v2: dataset builder, evaluator, Colab notebook, labelling guide
+├── model/MODEL_CARD.md       # What the model can and cannot do, with test scores
 ├── tests/                    # pytest suite (runs on GitHub Actions)
 ├── start_safeeye.bat         # One-click start on Windows
 └── data/                     # Created at runtime: database, snapshots, logs, live previews (git-ignored)
@@ -107,8 +109,9 @@ SafeEye_Ai/
 
 ## Known limitations
 
-- The current model was trained on a dataset with almost no `Person` labels, so it cannot yet link PPE to a
-  specific person; most events come from `No-Helmet` / `No-Vest` / `No-Shoes` detections. Phase 2 retrains the
-  model with person labels and Indian site images.
+- The current model (v1) was trained on a dataset with almost no `Person` labels, so it cannot yet link PPE to a
+  specific person; most events come from `No-Helmet` / `No-Vest` / `No-Shoes` detections. Phase 2 (in progress,
+  see [training/README.md](training/README.md) and [model/MODEL_CARD.md](model/MODEL_CARD.md)) retrains it with
+  person labels and Indian site images.
 - CPU only: about 5–8 frames per second for one camera on a normal PC.
 - Credits: PPE dataset "APD-Juru Selamat" (Roboflow Universe, CC BY 4.0); YuNet face detector (OpenCV Zoo, MIT).

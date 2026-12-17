@@ -1,0 +1,286 @@
+{
+  "name": "v1-baseline",
+  "model": "model\\best.pt",
+  "model_classes": [
+    "BOOTS",
+    "Boots",
+    "GLASS",
+    "GLOVE",
+    "Glass",
+    "Glove",
+    "Gloves",
+    "Googles",
+    "HELMET",
+    "Helmet",
+    "MASK",
+    "No-Gloves",
+    "No-Helmet",
+    "No-Shoes",
+    "No-Vest",
+    "PERSON",
+    "Person",
+    "Shoes",
+    "VEST",
+    "Vest"
+  ],
+  "data": "ppe-v2",
+  "split": "test",
+  "images": 426,
+  "conf": 0.25,
+  "imgsz": 640,
+  "ms_per_image": 123.4224565715765,
+  "boxes": {
+    "person": {
+      "gt": 824,
+      "ap50": 0.0,
+      "precision": NaN,
+      "recall": 0.0
+    },
+    "helmet": {
+      "gt": 512,
+      "ap50": 0.8541803460909162,
+      "precision": 0.8636363636363636,
+      "recall": 0.853515625
+    },
+    "no_helmet": {
+      "gt": 371,
+      "ap50": 0.812951689398909,
+      "precision": 0.8048780487804879,
+      "recall": 0.8005390835579514
+    },
+    "vest": {
+      "gt": 525,
+      "ap50": 0.8529358128362087,
+      "precision": 0.8961038961038961,
+      "recall": 0.7885714285714286
+    },
+    "no_vest": {
+      "gt": 327,
+      "ap50": 0.7587997999067811,
+      "precision": 0.6844919786096256,
+      "recall": 0.7828746177370031
+    },
+    "shoes": {
+      "gt": 506,
+      "ap50": 0.6565496836562783,
+      "precision": 0.7168949771689498,
+      "recall": 0.6205533596837944
+    },
+    "no_shoes": {
+      "gt": 181,
+      "ap50": 0.8041451842208646,
+      "precision": 0.6966824644549763,
+      "recall": 0.8121546961325967
+    },
+    "gloves": {
+      "gt": 271,
+      "ap50": 0.5401859901813606,
+      "precision": 0.6398104265402843,
+      "recall": 0.4981549815498155
+    },
+    "no_gloves": {
+      "gt": 520,
+      "ap50": 0.7206393419502568,
+      "precision": 0.7291242362525459,
+      "recall": 0.6884615384615385
+    },
+    "goggles": {
+      "gt": 8,
+      "ap50": 0.0,
+      "precision": NaN,
+      "recall": 0.0
+    }
+  },
+  "violations": {
+    "helmet": {
+      "tp": 141,
+      "fp": 19,
+      "fn": 16,
+      "clean_images": 269,
+      "precision": 0.88125,
+      "recall": 0.8980891719745223,
+      "false_alarm_rate": 0.07063197026022305
+    },
+    "vest": {
+      "tp": 145,
+      "fp": 33,
+      "fn": 15,
+      "clean_images": 266,
+      "precision": 0.8146067415730337,
+      "recall": 0.90625,
+      "false_alarm_rate": 0.12406015037593984
+    },
+    "shoes": {
+      "tp": 67,
+      "fp": 20,
+      "fn": 8,
+      "clean_images": 351,
+      "precision": 0.7701149425287356,
+      "recall": 0.8933333333333333,
+      "false_alarm_rate": 0.05698005698005698
+    },
+    "gloves": {
+      "tp": 160,
+      "fp": 33,
+      "fn": 22,
+      "clean_images": 244,
+      "precision": 0.8290155440414507,
+      "recall": 0.8791208791208791,
+      "false_alarm_rate": 0.13524590163934427
+    }
+  },
+  "sweep": {
+    "0.15": {
+      "helmet": {
+        "tp": 141,
+        "fp": 25,
+        "fn": 16,
+        "clean_images": 269,
+        "precision": 0.8493975903614458,
+        "recall": 0.8980891719745223,
+        "false_alarm_rate": 0.09293680297397769
+      },
+      "vest": {
+        "tp": 150,
+        "fp": 39,
+        "fn": 10,
+        "clean_images": 266,
+        "precision": 0.7936507936507936,
+        "recall": 0.9375,
+        "false_alarm_rate": 0.14661654135338345
+      },
+      "shoes": {
+        "tp": 67,
+        "fp": 29,
+        "fn": 8,
+        "clean_images": 351,
+        "precision": 0.6979166666666666,
+        "recall": 0.8933333333333333,
+        "false_alarm_rate": 0.08262108262108261
+      },
+      "gloves": {
+        "tp": 169,
+        "fp": 49,
+        "fn": 13,
+        "clean_images": 244,
+        "precision": 0.7752293577981652,
+        "recall": 0.9285714285714286,
+        "false_alarm_rate": 0.20081967213114754
+      }
+    },
+    "0.25": {
+      "helmet": {
+        "tp": 141,
+        "fp": 19,
+        "fn": 16,
+        "clean_images": 269,
+        "precision": 0.88125,
+        "recall": 0.8980891719745223,
+        "false_alarm_rate": 0.07063197026022305
+      },
+      "vest": {
+        "tp": 145,
+        "fp": 33,
+        "fn": 15,
+        "clean_images": 266,
+        "precision": 0.8146067415730337,
+        "recall": 0.90625,
+        "false_alarm_rate": 0.12406015037593984
+      },
+      "shoes": {
+        "tp": 67,
+        "fp": 20,
+        "fn": 8,
+        "clean_images": 351,
+        "precision": 0.7701149425287356,
+        "recall": 0.8933333333333333,
+        "false_alarm_rate": 0.05698005698005698
+      },
+      "gloves": {
+        "tp": 160,
+        "fp": 33,
+        "fn": 22,
+        "clean_images": 244,
+        "precision": 0.8290155440414507,
+        "recall": 0.8791208791208791,
+        "false_alarm_rate": 0.13524590163934427
+      }
+    },
+    "0.35": {
+      "helmet": {
+        "tp": 136,
+        "fp": 17,
+        "fn": 21,
+        "clean_images": 269,
+        "precision": 0.8888888888888888,
+        "recall": 0.8662420382165605,
+        "false_alarm_rate": 0.06319702602230483
+      },
+      "vest": {
+        "tp": 141,
+        "fp": 28,
+        "fn": 19,
+        "clean_images": 266,
+        "precision": 0.834319526627219,
+        "recall": 0.88125,
+        "false_alarm_rate": 0.10526315789473684
+      },
+      "shoes": {
+        "tp": 67,
+        "fp": 17,
+        "fn": 8,
+        "clean_images": 351,
+        "precision": 0.7976190476190477,
+        "recall": 0.8933333333333333,
+        "false_alarm_rate": 0.04843304843304843
+      },
+      "gloves": {
+        "tp": 150,
+        "fp": 23,
+        "fn": 32,
+        "clean_images": 244,
+        "precision": 0.8670520231213873,
+        "recall": 0.8241758241758241,
+        "false_alarm_rate": 0.0942622950819672
+      }
+    },
+    "0.5": {
+      "helmet": {
+        "tp": 129,
+        "fp": 14,
+        "fn": 28,
+        "clean_images": 269,
+        "precision": 0.9020979020979021,
+        "recall": 0.821656050955414,
+        "false_alarm_rate": 0.05204460966542751
+      },
+      "vest": {
+        "tp": 128,
+        "fp": 19,
+        "fn": 32,
+        "clean_images": 266,
+        "precision": 0.8707482993197279,
+        "recall": 0.8,
+        "false_alarm_rate": 0.07142857142857142
+      },
+      "shoes": {
+        "tp": 66,
+        "fp": 12,
+        "fn": 9,
+        "clean_images": 351,
+        "precision": 0.8461538461538461,
+        "recall": 0.88,
+        "false_alarm_rate": 0.03418803418803419
+      },
+      "gloves": {
+        "tp": 130,
+        "fp": 12,
+        "fn": 52,
+        "clean_images": 244,
+        "precision": 0.9154929577464789,
+        "recall": 0.7142857142857143,
+        "false_alarm_rate": 0.04918032786885246
+      }
+    }
+  }
+}

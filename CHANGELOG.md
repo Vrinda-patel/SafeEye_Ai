@@ -2,6 +2,27 @@
 
 All notable changes to SafeEye AI are listed here.
 
+## [Unreleased] - Phase 2: model v2 (in progress)
+
+### Added
+- `training/prepare_dataset.py`: builds the v2 dataset from one or more YOLO exports. Maps 20 messy classes
+  to 10 clean ones, keeps each photo in one split only (697 leaked or duplicate copies removed from the Roboflow
+  export), adds `person` boxes with a COCO-pretrained YOLO26 model (cached, resumable, can reuse another
+  model's results) and keeps them only when a head or vest label is inside (7,246 kept; 4,100 boxes around
+  close-ups of feet and hands dropped), writes review sheets, a manifest, a licence README and a zip for Drive.
+- `training/evaluate.py`: scores any model the same way (v1 and v2 class names), per class (COCO-style AP50,
+  precision, recall) and per violation type as the app sees it (recall, false-alarm rate), with a confidence
+  sweep and CPU speed.
+- `training/train_colab.ipynb`: free-GPU training on Colab that saves to Drive and resumes after disconnects.
+- `training/labeling_guide.md`: how to collect and label Indian site images, with privacy and test-set rules.
+- `model/MODEL_CARD.md` with the v1 baseline on the cleaned test split.
+- `python -m safeeye check` and the worker log show what the loaded model can detect.
+
+### Changed
+- "Missing PPE" (person seen, item not seen) is only judged when the person is big enough
+  (`SAFEEYE_MISSING_MIN_PERSON_HEIGHT`, default 15% of the frame height) and the head (helmet, goggles)
+  or feet (shoes) are not cut off by the frame edge. Needed once the model detects people.
+
 ## [0.2.0] - Phase 1: core engine foundation
 
 ### Changed (architecture)
