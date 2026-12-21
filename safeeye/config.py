@@ -87,12 +87,20 @@ class Settings(BaseSettings):
     telegram_token: Optional[str] = None
     telegram_chat_ids: str = ""  # comma-separated; group chat ids are negative
 
+    # Spoken alerts on the PC speaker (cameras and zones can override in cameras.yaml)
+    voice_enabled: bool = False
+    voice_language: str = Field("hi", pattern=r"^[a-z]{2,3}$")
+    voice_cooldown_seconds: float = 30.0  # per camera + zone + item
+    voice_dir: Path = APP_DIR / "assets" / "voice"
+
     @model_validator(mode="after")
     def _resolve(self) -> "Settings":
         if not self.data_dir.is_absolute():
             self.data_dir = (APP_DIR / self.data_dir).resolve()
         if not self.cameras_file.is_absolute():
             self.cameras_file = (APP_DIR / self.cameras_file).resolve()
+        if not self.voice_dir.is_absolute():
+            self.voice_dir = (APP_DIR / self.voice_dir).resolve()
         if not self.model_path.is_absolute():
             self.model_path = (APP_DIR / self.model_path).resolve()
         if not self.model_path.exists() and DEFAULT_MODEL_PATH.exists():

@@ -1,4 +1,4 @@
-"""Per-camera processing: detect -> rules -> zones -> event tracker -> snapshot, DB, alert."""
+"""Per-camera processing: detect -> rules -> zones -> event tracker -> snapshot, DB, alert, voice."""
 from __future__ import annotations
 
 import logging
@@ -18,6 +18,7 @@ from .events import EventTracker
 from .notify import AlertDispatcher
 from .policy import apply_policy, union_items
 from .rules import evaluate_frame_rules
+from .voice import VoiceAnnouncer
 
 log = logging.getLogger(__name__)
 
@@ -52,9 +53,11 @@ class FrameResult:
 
 class Pipeline:
     def __init__(self, camera: CameraConfig, settings: Settings, detector: DetectorLike, sink: EventSink,
-                 dispatcher: Optional[AlertDispatcher] = None, save_snapshots: bool = True):
+                 dispatcher: Optional[AlertDispatcher] = None, save_snapshots: bool = True,
+                 announcer: Optional[VoiceAnnouncer] = None):
         self.camera, self.settings = camera, settings
         self.detector, self.sink, self.dispatcher = detector, sink, dispatcher
+        self.announcer = announcer
         self.save_snapshots = save_snapshots
         self.policy = camera.policy(settings)
         self.zones = camera.build_zones(settings)
@@ -83,6 +86,10 @@ class Pipeline:
             if self.dispatcher:
                 snap_abs = self.settings.data_dir / snap_rel if snap_rel else None
                 self.dispatcher.dispatch(event_id, self.camera.id, self.camera.name, v, snap_abs, t)
+            if self.announcer:
+                enabled, language = self.camera.voice_for(v.get("zone"), self.settings)
+                if enabled:
+                    self.announcer.announce(self.camera.id, v.get("zone"), v["item"], language, t)
             result.events.append({**v, "id": event_id, "snapshot_path": snap_rel})
         return result
 

@@ -22,6 +22,7 @@ from .logging_setup import setup_logging
 from .notify import AlertDispatcher, Notifier, build_notifiers
 from .pipeline import Pipeline
 from .sources import SourceError, open_source
+from .voice import VoiceAnnouncer
 
 log = logging.getLogger("safeeye.worker")
 
@@ -32,14 +33,19 @@ MAX_CONSECUTIVE_ERRORS = 20
 class Worker:
     def __init__(self, camera_id: str, settings: Settings, stop: Optional[threading.Event] = None,
                  max_seconds: Optional[float] = None, detector=None, store: Optional[Store] = None,
-                 notifiers: Optional[List[Notifier]] = None):
+                 notifiers: Optional[List[Notifier]] = None, announcer: Optional[VoiceAnnouncer] = None):
         self.camera_id, self.settings = camera_id, settings
+        self._announcer = announcer
         self.stop = stop or threading.Event()
         self.max_seconds = max_seconds
         self._detector, self._notifiers = detector, notifiers
         self.store = store or Store(settings.database_url)
         self.frames_total = 0
         self.events_total = 0
+
+    def _voice_wanted(self, cam: CameraConfig) -> bool:
+        """Is voice on for this camera or any of its zones?"""
+        return any(cam.voice_for(z, self.settings)[0] for z in [None, *(z.name for z in cam.zones)])
 
     def _time_up(self) -> bool:
         return self.max_seconds is not None and time.monotonic() - self._started > self.max_seconds
@@ -60,7 +66,10 @@ class Worker:
                                       self.settings.imgsz, track=True)
         notifiers = self._notifiers if self._notifiers is not None else build_notifiers(self.settings)
         dispatcher = AlertDispatcher(self.store, notifiers, self.settings.alert_cooldown_seconds)
-        pipeline = Pipeline(cam, self.settings, self._detector, self.store, dispatcher)
+        announcer = self._announcer
+        if announcer is None and self._voice_wanted(cam):
+            announcer = VoiceAnnouncer(self.settings.voice_dir, self.settings.voice_cooldown_seconds)
+        pipeline = Pipeline(cam, self.settings, self._detector, self.store, dispatcher, announcer=announcer)
         target_fps = cam.process_fps or self.settings.process_fps
         log.info("Worker started: camera=%s source=%s fps=%.1f", cam.id, cam.display_source, target_fps)
 
@@ -89,6 +98,8 @@ class Worker:
                 backoff = min(60.0, backoff * 2)
         finally:
             dispatcher.shutdown(wait=True)
+            if announcer:
+                announcer.shutdown(wait=False)
             self.store.update_camera_status(cam.id, final_status)
             log.info("Worker stopped: camera=%s frames=%d events=%d", cam.id, self.frames_total, self.events_total)
         return 0

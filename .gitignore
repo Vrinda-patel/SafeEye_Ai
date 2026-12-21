@@ -31,3 +31,7 @@ yolo*.pt
 logs/
 flask_outputs/
 flask_uploads/
+
+# Spoken-alert clips: made locally by tools/make_voice_clips.py
+assets/voice/**/*.wav
+assets/voice/**/*.mp3

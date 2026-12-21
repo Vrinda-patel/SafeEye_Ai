@@ -6,6 +6,9 @@
 #   required_ppe: absence on a detected person is a violation
 #   checked_ppe:  an explicit "No-X" detection (e.g. No-Helmet) is a violation
 # Defaults come from SAFEEYE_REQUIRED_PPE / SAFEEYE_CHECKED_PPE (helmet,vest / helmet,vest,shoes).
+#
+# Spoken alerts (PC speaker): voice: {enabled: true, language: hi} on a camera or zone.
+# Unset values fall back to the camera, then to SAFEEYE_VOICE_ENABLED / SAFEEYE_VOICE_LANGUAGE.
 
 site:
   name: Demo site
@@ -32,11 +35,13 @@ cameras:
     enabled: false
     required_ppe: [helmet, vest]
     checked_ppe: [helmet, vest, shoes]
+    voice: {enabled: true, language: hi}   # say "Kripya helmet pehniye" at the gate
     zones:
       # Polygon points are fractions of the image: [x, y], 0..1 (top-left is [0, 0]).
       - name: Welding bay
         polygon: [[0.0, 0.0], [0.5, 0.0], [0.5, 1.0], [0.0, 1.0]]
         checked_ppe: [helmet, vest, shoes, gloves, goggles]
+        voice: {enabled: false}            # too loud to hear there: phone alerts only
       - name: Site office
         polygon: [[0.8, 0.0], [1.0, 0.0], [1.0, 0.4], [0.8, 0.4]]
         ignore: true

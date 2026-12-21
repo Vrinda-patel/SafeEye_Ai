@@ -7,6 +7,7 @@
     python -m safeeye cleanup                                   delete old snapshots now
     python -m safeeye telegram-chats                            find your Telegram chat ids
     python -m safeeye test-alert                                send a test alert on every channel
+    python -m safeeye test-voice [--item helmet]                play a spoken alert on this PC
 """
 from __future__ import annotations
 
@@ -30,6 +31,9 @@ def main(argv=None) -> int:
     sub.add_parser("cleanup", help="delete snapshots older than the retention period")
     sub.add_parser("telegram-chats", help="list chats that messaged your Telegram bot (to find chat ids)")
     sub.add_parser("test-alert", help="send one test alert through every configured channel")
+    tv = sub.add_parser("test-voice", help="play one spoken alert on this PC's speaker")
+    tv.add_argument("--item", default="helmet")
+    tv.add_argument("--language", default=None)
     args = p.parse_args(argv)
 
     from .config import get_settings
@@ -88,6 +92,18 @@ def main(argv=None) -> int:
                 failed += 1
                 print(f"  {n.name}: FAILED - {e}")
         return 1 if failed else 0
+    if args.cmd == "test-voice":
+        from .voice import VoiceAnnouncer
+        lang = args.language or settings.voice_language
+        announcer = VoiceAnnouncer(settings.voice_dir)
+        clip = announcer.clip_for(lang, args.item)
+        if announcer.player is None or clip is None:
+            print(f"Cannot play: no clip in {settings.voice_dir / lang} or no speaker support. "
+                  "Run: python tools/make_voice_clips.py")
+            return 1
+        print(f"Playing {clip} ...")
+        announcer.player(clip)
+        return 0
     if args.cmd == "check":
         from .cameras import load_cameras
         print(f"Model:      {settings.model_path} ({'found' if settings.model_path.exists() else 'MISSING'})")
@@ -95,6 +111,8 @@ def main(argv=None) -> int:
         print(f"Cameras:    {settings.cameras_file}{'' if settings.cameras_file.exists() else ' (missing: using example)'}")
         print(f"Email:      {'on' if settings.email_configured else 'off'}")
         print(f"Telegram:   {'on (' + str(len(settings.telegram_chats)) + ' chat(s))' if settings.telegram_configured else 'off'}")
+        print(f"Voice:      {'on' if settings.voice_enabled else 'off'} by default "
+              f"(language {settings.voice_language}, clips in {settings.voice_dir})")
         print(f"Policy:     required={sorted(settings.default_required)} checked={sorted(settings.default_checked)}")
         if settings.model_path.exists():
             from ultralytics import YOLO

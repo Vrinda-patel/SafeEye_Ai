@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
-from typing import Annotated, List, Optional, Union
+from typing import Annotated, List, Optional, Tuple, Union
 
 import yaml
 from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
@@ -30,12 +30,19 @@ def _check_items(items: Optional[List[str]]) -> Optional[List[str]]:
 PPEList = Annotated[Optional[List[str]], AfterValidator(_check_items)]
 
 
+class VoiceConfig(BaseModel):
+    """Spoken alerts. Unset fields fall back to the camera, then to SAFEEYE_VOICE_* settings."""
+    enabled: Optional[bool] = None
+    language: Optional[str] = Field(None, pattern=r"^[a-z]{2,3}$")
+
+
 class ZoneConfig(BaseModel):
     name: str
     polygon: List[List[float]] = Field(min_length=3)
     required_ppe: PPEList = None
     checked_ppe: PPEList = None
     ignore: bool = False
+    voice: VoiceConfig = VoiceConfig()
 
     @field_validator("polygon")
     @classmethod
@@ -56,6 +63,14 @@ class CameraConfig(BaseModel):
     required_ppe: PPEList = None
     checked_ppe: PPEList = None
     zones: List[ZoneConfig] = []
+    voice: VoiceConfig = VoiceConfig()
+
+    def voice_for(self, zone: Optional[str], settings: Settings) -> Tuple[bool, str]:
+        """(enabled, language) for a violation in this zone: zone > camera > settings."""
+        z = next((z.voice for z in self.zones if z.name == zone), VoiceConfig())
+        enabled = next((x for x in (z.enabled, self.voice.enabled) if x is not None), settings.voice_enabled)
+        language = z.language or self.voice.language or settings.voice_language
+        return enabled, language
 
     @property
     def is_file(self) -> bool:

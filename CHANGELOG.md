@@ -8,6 +8,11 @@ All notable changes to SafeEye AI are listed here.
 - Telegram alerts: the face-blurred snapshot plus a caption goes to every chat in `SAFEEYE_TELEGRAM_CHAT_IDS`.
   A failed send is stored as `failed`, like email, and the bot token is hidden in every logged or stored error.
 - `python -m safeeye telegram-chats` (find chat ids) and `python -m safeeye test-alert` (check every channel).
+- Spoken alerts in Hindi on the PC speaker ("ध्यान दें। कृपया हेलमेट पहनिए।"), offline, in a background thread.
+  Turn on per camera or zone with `voice: {enabled: true, language: hi}`, or for all with `SAFEEYE_VOICE_ENABLED`.
+  Own cooldown per camera + zone + item (default 30 s), and at most 2 clips queued so old warnings are dropped.
+- `tools/make_voice_clips.py`: makes the clips once with gTTS (or converts your own recording with ffmpeg).
+  Clips are git-ignored. `python -m safeeye test-voice` plays one.
 
 ### Changed
 - `httpx` is now a runtime dependency (Telegram).
