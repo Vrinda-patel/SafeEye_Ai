@@ -87,7 +87,8 @@ def page_overview():
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Events (last 24 h)", stats["total"])
     c2.metric("Waiting for review", stats["by_status"]["new"])
-    c3.metric("False alarms", stats["by_status"]["false_alarm"],
+    false_alarm_share = f"{stats['by_status']['false_alarm'] / reviewed:.0%}" if reviewed else "-"
+    c3.metric("False alarms", false_alarm_share,
               help="Share of reviewed events marked as false alarm. These become training data.")
     c4.metric("Cameras online", f"{online} / {len(cams)}")
 

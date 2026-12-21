@@ -13,7 +13,7 @@ What the model can and cannot do. Update this file whenever `model/` gets a new 
 | | |
 |---|---|
 | Architecture | YOLOv8n (3 M parameters), 640 px input |
-| Training | 30 epochs on a laptop CPU (Ultralytics 8.3.229) |
+| Training | Fine-tuned from COCO-pretrained `yolov8n.pt`, 30 epochs, batch 16, on a Google Colab GPU (Ultralytics 8.3.229) |
 | Data | [APD-Juru Selamat v1](https://universe.roboflow.com/industrial-area-data/apd-juru-selamat-lxn2f-uzhe5) (Roboflow Universe, CC BY 4.0), 9,154 images |
 | Classes | 20 names with duplicates: `BOOTS, Boots, GLASS, GLOVE, Glass, Glove, Gloves, Googles, HELMET, Helmet, MASK, No-Gloves, No-Helmet, No-Shoes, No-Vest, PERSON, Person, Shoes, VEST, Vest` |
 

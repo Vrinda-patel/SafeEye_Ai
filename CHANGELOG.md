@@ -2,6 +2,17 @@
 
 All notable changes to SafeEye AI are listed here.
 
+## [Unreleased] - Phase 3: portfolio-ready
+
+### Changed
+- CI now runs `ruff` (settings in `ruff.toml`) before the tests.
+- Dashboard: the "False alarms" metric shows the share of reviewed events, as its help text says (was a count).
+- Model card: v1 was trained on a Google Colab GPU, not a laptop CPU (as recorded in the checkpoint).
+
+### Removed
+- `run_streamlit.bat` (old dashboard-only launcher; use `start_safeeye.bat`) and `fix_torch_warning.py`
+  (had no effect on a separate Streamlit process; `app.py` already applies the fix).
+
 ## [Unreleased] - Phase 2: model v2 (in progress)
 
 ### Added

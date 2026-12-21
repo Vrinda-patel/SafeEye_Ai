@@ -10,7 +10,7 @@ from typing import Dict, List, Optional
 
 from sqlalchemy import (JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text,
                         create_engine, event, func, select)
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 EVENT_STATUSES = ("new", "acknowledged", "false_alarm")
 
