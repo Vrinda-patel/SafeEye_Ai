@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -82,6 +82,11 @@ class Settings(BaseSettings):
     alert_from: Optional[str] = Field(None, validation_alias=_alias("SAFEEYE_ALERT_FROM", "ALERT_FROM"))
     alert_to: Optional[str] = Field(None, validation_alias=_alias("SAFEEYE_ALERT_TO", "ALERT_TO"))
 
+    # Telegram alerts (bot token from @BotFather; chat ids from `python -m safeeye telegram-chats`)
+    telegram_enabled: bool = True
+    telegram_token: Optional[str] = None
+    telegram_chat_ids: str = ""  # comma-separated; group chat ids are negative
+
     @model_validator(mode="after")
     def _resolve(self) -> "Settings":
         if not self.data_dir.is_absolute():
@@ -121,6 +126,14 @@ class Settings(BaseSettings):
     @property
     def email_configured(self) -> bool:
         return self.email_enabled and all([self.smtp_host, self.smtp_user, self.smtp_pass, self.alert_to])
+
+    @property
+    def telegram_chats(self) -> List[str]:
+        return [c.strip() for c in self.telegram_chat_ids.split(",") if c.strip()]
+
+    @property
+    def telegram_configured(self) -> bool:
+        return self.telegram_enabled and bool(self.telegram_token) and bool(self.telegram_chats)
 
     def ensure_dirs(self) -> None:
         for d in (self.data_dir, self.snapshots_dir, self.live_dir, self.logs_dir):

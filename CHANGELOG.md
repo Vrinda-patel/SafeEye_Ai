@@ -2,9 +2,15 @@
 
 All notable changes to SafeEye AI are listed here.
 
-## [Unreleased] - Phase 3: portfolio-ready
+## [Unreleased] - Phase 3: Virtual Safety Officer (spec: `docs/PHASE3_SPEC.md`)
+
+### Added
+- Telegram alerts: the face-blurred snapshot plus a caption goes to every chat in `SAFEEYE_TELEGRAM_CHAT_IDS`.
+  A failed send is stored as `failed`, like email, and the bot token is hidden in every logged or stored error.
+- `python -m safeeye telegram-chats` (find chat ids) and `python -m safeeye test-alert` (check every channel).
 
 ### Changed
+- `httpx` is now a runtime dependency (Telegram).
 - CI now runs `ruff` (settings in `ruff.toml`) before the tests.
 - Dashboard: the "False alarms" metric shows the share of reviewed events, as its help text says (was a count).
 - Model card: v1 was trained on a Google Colab GPU, not a laptop CPU (as recorded in the checkpoint).

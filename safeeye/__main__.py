@@ -5,6 +5,8 @@
     python -m safeeye api                                       API only
     python -m safeeye check                                     show settings, model and cameras
     python -m safeeye cleanup                                   delete old snapshots now
+    python -m safeeye telegram-chats                            find your Telegram chat ids
+    python -m safeeye test-alert                                send a test alert on every channel
 """
 from __future__ import annotations
 
@@ -26,6 +28,8 @@ def main(argv=None) -> int:
     sub.add_parser("api", help="run the API server")
     sub.add_parser("check", help="show settings, model classes and cameras")
     sub.add_parser("cleanup", help="delete snapshots older than the retention period")
+    sub.add_parser("telegram-chats", help="list chats that messaged your Telegram bot (to find chat ids)")
+    sub.add_parser("test-alert", help="send one test alert through every configured channel")
     args = p.parse_args(argv)
 
     from .config import get_settings
@@ -51,12 +55,46 @@ def main(argv=None) -> int:
         from .maintenance import cleanup_snapshots
         print(f"Removed {cleanup_snapshots(settings)} old snapshot folder(s)")
         return 0
+    if args.cmd == "telegram-chats":
+        from .notify import TelegramError, TelegramNotifier
+        if not settings.telegram_token:
+            print("Set SAFEEYE_TELEGRAM_TOKEN in .env first (create a bot with @BotFather).")
+            return 1
+        try:
+            chats = TelegramNotifier(settings.telegram_token, ["-"]).recent_chats()
+        except TelegramError as e:
+            print(f"Telegram error: {e}")
+            return 1
+        if not chats:
+            print("No messages yet. Send any message to your bot (or add it to a group and post there), "
+                  "then run this again.")
+            return 0
+        for c in chats:
+            print(f"  {c['id']:>16}  {c['type']:<10} {c['name']}")
+        print("Put the ids in .env as SAFEEYE_TELEGRAM_CHAT_IDS (comma-separated).")
+        return 0
+    if args.cmd == "test-alert":
+        from .notify import build_notifiers
+        notifiers = build_notifiers(settings)
+        if not notifiers:
+            print("No alert channel is configured (see .env.example).")
+            return 1
+        failed = 0
+        for n in notifiers:
+            try:
+                n.send("SafeEye: test alert", "This is a test message from SafeEye AI. Alerts are working.", None)
+                print(f"  {n.name}: sent")
+            except Exception as e:
+                failed += 1
+                print(f"  {n.name}: FAILED - {e}")
+        return 1 if failed else 0
     if args.cmd == "check":
         from .cameras import load_cameras
         print(f"Model:      {settings.model_path} ({'found' if settings.model_path.exists() else 'MISSING'})")
         print(f"Data dir:   {settings.data_dir}")
         print(f"Cameras:    {settings.cameras_file}{'' if settings.cameras_file.exists() else ' (missing: using example)'}")
         print(f"Email:      {'on' if settings.email_configured else 'off'}")
+        print(f"Telegram:   {'on (' + str(len(settings.telegram_chats)) + ' chat(s))' if settings.telegram_configured else 'off'}")
         print(f"Policy:     required={sorted(settings.default_required)} checked={sorted(settings.default_checked)}")
         if settings.model_path.exists():
             from ultralytics import YOLO

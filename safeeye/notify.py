@@ -1,4 +1,4 @@
-"""Alert channels. Email for now; WhatsApp and voice are added in Phase 4.
+"""Alert channels: email and Telegram. WhatsApp can be added later on the same Notifier protocol.
 
 Alerts are sent in a background thread so a slow mail server never stops
 detection, and rate-limited so one camera cannot flood the inbox.
@@ -12,6 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Dict, List, Optional, Protocol
+
+import httpx
 
 from .config import Settings
 from .db import Store, to_local, utcnow
@@ -47,12 +49,84 @@ class EmailNotifier:
             server.send_message(msg, to_addrs=[a.strip() for a in self.s.alert_to.split(",") if a.strip()])
 
 
+TELEGRAM_API = "https://api.telegram.org"
+TELEGRAM_CAPTION_LIMIT = 1024
+
+
+class TelegramError(RuntimeError):
+    pass
+
+
+class TelegramNotifier:
+    """Sends the (face-blurred) snapshot with a caption to every configured chat.
+
+    The bot token is part of every Telegram URL, so it is removed from any error text
+    before that text is logged or stored.
+    """
+    name = "telegram"
+
+    def __init__(self, token: str, chat_ids: List[str], client: Optional[httpx.Client] = None,
+                 timeout: float = 15.0):
+        if not token or not chat_ids:
+            raise ValueError("Telegram needs a bot token and at least one chat id")
+        self.token = token
+        self.chat_ids = list(chat_ids)
+        self.client = client or httpx.Client(timeout=timeout)
+
+    def redact(self, text: str) -> str:
+        return text.replace(self.token, "***")
+
+    def _call(self, method: str, data: Dict, files: Optional[Dict] = None) -> Dict:
+        url = f"{TELEGRAM_API}/bot{self.token}/{method}"
+        try:
+            r = self.client.post(url, data=data, files=files)
+            payload = r.json()
+        except Exception as e:  # network error or a non-JSON reply
+            raise TelegramError(self.redact(f"{type(e).__name__}: {e}")) from None
+        if not payload.get("ok"):
+            raise TelegramError(self.redact(f"HTTP {r.status_code}: {payload.get('description', 'unknown error')}"))
+        return payload
+
+    def send(self, subject: str, body: str, attachment: Optional[Path]) -> None:
+        text = f"{subject}\n\n{body}"
+        if len(text) > TELEGRAM_CAPTION_LIMIT:
+            text = text[:TELEGRAM_CAPTION_LIMIT - 1] + "…"
+        photo = attachment.read_bytes() if attachment and attachment.exists() else None
+        errors = []
+        for chat in self.chat_ids:  # try every chat, then report all failures together
+            try:
+                if photo is not None:
+                    self._call("sendPhoto", {"chat_id": chat, "caption": text},
+                               files={"photo": (attachment.name, photo, "image/jpeg")})
+                else:
+                    self._call("sendMessage", {"chat_id": chat, "text": text})
+            except TelegramError as e:
+                errors.append(f"chat {chat}: {e}")
+        if errors:
+            raise TelegramError("; ".join(errors))
+
+    def recent_chats(self) -> List[Dict]:
+        """Chats that have recently messaged the bot (helper for finding chat ids)."""
+        chats: Dict[int, Dict] = {}
+        for upd in self._call("getUpdates", {})["result"]:
+            msg = upd.get("message") or upd.get("channel_post") or upd.get("my_chat_member") or {}
+            chat = msg.get("chat")
+            if chat:
+                title = chat.get("title") or " ".join(filter(None, [chat.get("first_name"), chat.get("last_name")]))
+                chats[chat["id"]] = {"id": chat["id"], "type": chat.get("type"), "name": title}
+        return list(chats.values())
+
+
 def build_notifiers(settings: Settings) -> List[Notifier]:
     notifiers: List[Notifier] = []
     if settings.email_configured:
         notifiers.append(EmailNotifier(settings))
     else:
         log.info("Email alerts off (set SMTP_* and ALERT_TO in .env, and SAFEEYE_EMAIL_ENABLED=true)")
+    if settings.telegram_configured:
+        notifiers.append(TelegramNotifier(settings.telegram_token, settings.telegram_chats))
+    else:
+        log.info("Telegram alerts off (set SAFEEYE_TELEGRAM_TOKEN and SAFEEYE_TELEGRAM_CHAT_IDS in .env)")
     return notifiers
 
 
