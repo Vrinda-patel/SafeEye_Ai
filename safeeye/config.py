@@ -63,7 +63,7 @@ class Settings(BaseSettings):
 
     # Storage and privacy
     snapshot_retention_days: int = 30
-    blur_faces: bool = True
+    blur_faces: bool = False             # pixelate faces in snapshots and live previews
     live_frame_interval: float = 1.0
     camera_stale_seconds: float = 15.0
 

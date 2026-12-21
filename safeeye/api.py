@@ -17,12 +17,17 @@ from pydantic import BaseModel
 from . import __version__
 from .cameras import load_cameras
 from .config import Settings, get_settings
+from .control import CameraControl
 from .db import Store, utcnow
 from .report import build_daily_report, last_full_day
 
 
 class ReviewIn(BaseModel):
     status: Literal["new", "acknowledged", "false_alarm"]
+
+
+class PowerIn(BaseModel):
+    on: bool
 
 
 def _safe_file(base: Path, rel: Optional[str]) -> Path:
@@ -35,10 +40,11 @@ def _safe_file(base: Path, rel: Optional[str]) -> Path:
     return path
 
 
-def camera_health(cam: dict, stale_s: float, now: datetime) -> dict:
+def camera_health(cam: dict, stale_s: float, now: datetime, paused: bool = False) -> dict:
     age = (now - cam["last_frame_at"]).total_seconds() if cam["last_frame_at"] else None
-    healthy = cam["status"] == "online" and age is not None and age <= stale_s
-    return {"id": cam["id"], "name": cam["name"], "status": cam["status"], "healthy": healthy,
+    healthy = not paused and cam["status"] == "online" and age is not None and age <= stale_s
+    return {"id": cam["id"], "name": cam["name"], "status": "paused" if paused else cam["status"],
+            "healthy": healthy, "paused": paused,
             "last_frame_age_s": round(age, 1) if age is not None else None, "fps": cam["fps"],
             "error": cam["last_error"]}
 
@@ -47,19 +53,32 @@ def create_app(settings: Optional[Settings] = None, store: Optional[Store] = Non
     settings = settings or get_settings()
     settings.ensure_dirs()
     store = store or Store(settings.database_url)
+    control = CameraControl(settings.data_dir)
     app = FastAPI(title="SafeEye API", version=__version__)
+
+    def health_of(c: dict, now: datetime) -> dict:
+        return camera_health(c, settings.camera_stale_seconds, now, control.is_paused(c["id"]))
 
     @app.get("/health")
     def health():
         now = utcnow()
-        cams = [camera_health(c, settings.camera_stale_seconds, now) for c in store.list_cameras() if c["enabled"]]
-        ok = all(c["healthy"] for c in cams) if cams else False
+        cams = [health_of(c, now) for c in store.list_cameras() if c["enabled"]]
+        active = [c for c in cams if not c["paused"]]  # a camera turned off on purpose is not a fault
+        ok = bool(active) and all(c["healthy"] for c in active)
         return {"status": "ok" if ok else "degraded", "version": __version__, "time": now, "cameras": cams}
 
     @app.get("/api/cameras")
     def cameras():
         now = utcnow()
-        return [{**c, **camera_health(c, settings.camera_stale_seconds, now)} for c in store.list_cameras()]
+        return [{**c, **health_of(c, now)} for c in store.list_cameras()]
+
+    @app.post("/api/cameras/{camera_id}/power")
+    def power(camera_id: str, body: PowerIn):
+        """Turn a camera off (the worker releases it) or on again. Remembered across restarts."""
+        if store.get_camera(camera_id) is None:
+            raise HTTPException(404, "camera not found")
+        control.set_paused(camera_id, not body.on)
+        return {"id": camera_id, "on": body.on}
 
     @app.get("/api/cameras/{camera_id}/live.jpg")
     def live_frame(camera_id: str):

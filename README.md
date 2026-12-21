@@ -2,7 +2,7 @@
 
 AI-powered PPE (personal protective equipment) monitoring for work sites.
 SafeEye watches cameras, detects workers without a helmet, vest or safety shoes,
-records one event per violation with a privacy-blurred snapshot, and acts like a
+records one event per violation with a snapshot, and acts like a
 virtual safety officer for small sites:
 
 - sends the snapshot to supervisors on **Telegram** (or email);
@@ -84,7 +84,7 @@ Linux/macOS: use `source .venv/bin/activate` and `python -m safeeye run --ui`.
 ## Alerts and the daily report
 
 ### Telegram alerts
-Free, and supervisors already have Telegram on their phones. Each alert is the face-blurred snapshot with a
+Free, and supervisors already have Telegram on their phones. Each alert is the snapshot with a
 short caption (camera, zone, violation, time).
 
 1. In Telegram, message **@BotFather**, send `/newbot`, choose a name and copy the **token** it gives you.
@@ -161,6 +161,12 @@ fails it tries again after 15 minutes.
 You can also see any day on the dashboard's **📊 Reports** page, with `python -m safeeye report --day YYYY-MM-DD`,
 or from the API at `GET /api/reports/daily?day=YYYY-MM-DD`.
 
+### Turning a camera off and on
+On the dashboard's **Live cameras** page each camera has an **On** switch. Turning it off makes the worker
+release the camera within about a second (a laptop webcam's light goes off) and stop recording events; turning it
+on starts it again. SafeEye remembers the choice after a restart (`data/control/<camera>.paused`). The same
+switch is in the API: `POST /api/cameras/<id>/power` with `{"on": false}`.
+
 ### Using a phone as a camera
 Install an IP camera app on an Android phone (for example "IP Webcam"), connect the phone and PC to the same Wi-Fi,
 start the server in the app and put its video URL (e.g. `http://192.168.1.50:8080/video`) as the camera `source`.
@@ -168,19 +174,21 @@ Real CCTV cameras work the same way with an `rtsp://` URL.
 
 ## Privacy and security
 
-- Faces are pixelated in every saved snapshot and live preview (YuNet face detector; it can miss turned-away faces).
+- Face blurring is **off** by default. Set `SAFEEYE_BLUR_FACES=true` to pixelate faces in every saved snapshot,
+  live preview and alert (YuNet face detector; it can miss turned-away faces). Turn it on before using SafeEye
+  on a real site where workers have not agreed to be photographed.
 - Snapshots are deleted automatically after 30 days (`SAFEEYE_SNAPSHOT_RETENTION_DAYS`).
 - The dashboard and API listen on **this PC only** (`127.0.0.1`). There is no login yet (planned for later),
   so do not expose them to a network.
 - Never commit `.env` or `config/cameras.yaml`.
-- Telegram alerts send the face-blurred snapshot through Telegram's servers. Use quiet mode, or leave the token
-  empty, if pictures must not leave the PC.
+- Telegram alerts send the snapshot through Telegram's servers. Use quiet mode, or leave the token empty, if
+  pictures must not leave the PC.
 
 ## Project structure
 
 ```
 SafeEye_Ai/
-├── app.py                    # Dashboard (Streamlit): reads data, never opens cameras
+├── app.py                    # Dashboard (Streamlit): reads data, never opens cameras; camera on/off switch
 ├── safeeye/
 │   ├── worker.py             # Camera worker: capture → pipeline, reconnects, heartbeat
 │   ├── supervisor.py         # Starts/restarts workers, API, dashboard; hourly cleanup; daily report
@@ -194,6 +202,7 @@ SafeEye_Ai/
 │   ├── api.py                # FastAPI endpoints
 │   ├── notify.py             # Email + Telegram alerts (background, rate-limited)
 │   ├── voice.py              # Spoken alerts on the PC speaker (cooldown, small queue)
+│   ├── control.py            # Camera on/off switch (a flag file the worker checks)
 │   ├── shifts.py             # Shifts and site days (local time, crossing midnight)
 │   ├── report.py             # Daily report: build, format, schedule
 │   ├── drawing.py            # Boxes, face pixelation, safe image writes
@@ -201,6 +210,7 @@ SafeEye_Ai/
 │   ├── config.py             # Settings (.env)
 │   └── maintenance.py        # Snapshot retention
 ├── config/cameras.example.yaml
+├── .streamlit/config.toml    # Dashboard theme
 ├── tools/make_voice_clips.py # Makes the Hindi voice clips (gTTS + ffmpeg) or converts your recording
 ├── assets/voice/             # Generated voice clips (git-ignored)
 ├── docs/PHASE3_SPEC.md       # Spec for the alerts, voice, quiet mode and daily report

@@ -13,7 +13,7 @@ __pycache__/
 .pytest_cache/
 
 # Streamlit
-.streamlit/
+.streamlit/secrets.toml
 
 # OS files
 .DS_Store

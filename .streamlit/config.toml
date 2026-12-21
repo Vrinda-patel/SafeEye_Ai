@@ -1,0 +1,17 @@
+# Dashboard theme (committed). Put secrets in .streamlit/secrets.toml, which is git-ignored.
+[theme]
+base = "light"
+primaryColor = "#C2410C"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#EEF2F7"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+baseRadius = "10px"
+showWidgetBorder = true
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F1F5F9"
+
+[client]
+toolbarMode = "minimal"

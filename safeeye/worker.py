@@ -4,6 +4,8 @@
 
 Reconnects automatically (2s, 4s, ... up to 60s) when a camera drops, writes a
 heartbeat to the database, and saves a live preview image for the dashboard.
+A camera turned off from the dashboard (safeeye.control) is released until it is
+turned on again.
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ from typing import List, Optional
 
 from .cameras import CameraConfig, SiteConfig, load_cameras
 from .config import Settings, get_settings
+from .control import CameraControl
 from .db import Store, utcnow
 from .drawing import blur_faces, draw_detections, limit_size, write_jpeg_atomic
 from .logging_setup import setup_logging
@@ -27,6 +30,7 @@ from .voice import VoiceAnnouncer
 log = logging.getLogger("safeeye.worker")
 
 HEARTBEAT_S = 2.0
+PAUSE_POLL_S = 1.0
 MAX_CONSECUTIVE_ERRORS = 20
 
 
@@ -40,6 +44,7 @@ class Worker:
         self.max_seconds = max_seconds
         self._detector, self._notifiers = detector, notifiers
         self.store = store or Store(settings.database_url)
+        self.control = CameraControl(settings.data_dir)
         self.frames_total = 0
         self.events_total = 0
 
@@ -79,6 +84,10 @@ class Worker:
         final_status = "stopped"
         try:
             while not self.stop.is_set() and not self._time_up():
+                if self.control.is_paused(cam.id):
+                    self._wait_while_paused(cam)
+                    backoff = 2.0
+                    continue
                 source = open_source(cam.resolved_source, cam.is_file, target_fps, cam.loop)
                 try:
                     source.open()
@@ -96,6 +105,8 @@ class Worker:
                     source.close()
                 if self.stop.is_set() or self._time_up():
                     break
+                if self.control.is_paused(cam.id):
+                    continue
                 self.stop.wait(backoff)
                 backoff = min(60.0, backoff * 2)
         finally:
@@ -106,12 +117,26 @@ class Worker:
             log.info("Worker stopped: camera=%s frames=%d events=%d", cam.id, self.frames_total, self.events_total)
         return 0
 
+    def _wait_while_paused(self, cam: CameraConfig) -> None:
+        """Camera turned off: release it (done by the caller), show "paused", wait until it is on again."""
+        log.info("Camera %s turned off", cam.id)
+        self.store.update_camera_status(cam.id, "paused")
+        (self.settings.live_dir / f"{cam.id}.jpg").unlink(missing_ok=True)
+        while self.control.is_paused(cam.id) and not self.stop.is_set() and not self._time_up():
+            self.stop.wait(PAUSE_POLL_S)
+        if not self.control.is_paused(cam.id):
+            log.info("Camera %s turned on", cam.id)
+
     def _loop(self, cam: CameraConfig, source, pipeline: Pipeline, target_fps: float) -> None:
         frames, window_start = 0, time.monotonic()
-        last_heartbeat = last_live = 0.0
+        last_heartbeat = last_live = last_control = 0.0
         errors = 0
         while not self.stop.is_set() and not self._time_up():
             loop_start = time.monotonic()
+            if loop_start - last_control >= PAUSE_POLL_S:
+                last_control = loop_start
+                if self.control.is_paused(cam.id):
+                    return  # the caller closes the source
             ok, frame, t = source.read()  # live sources raise SourceError when the feed stops
             if not ok:
                 return

@@ -25,7 +25,15 @@ All notable changes to SafeEye AI are listed here.
 - `python -m safeeye report [--day YYYY-MM-DD] [--send]`, `GET /api/reports/daily?day=YYYY-MM-DD`, and a
   "📊 Reports" dashboard page with a day picker.
 
+- Camera on/off switch on the Live page (and `POST /api/cameras/<id>/power`): the worker releases a turned-off
+  camera within about a second and remembers the choice after a restart. `/health` does not count a camera that
+  was turned off on purpose as a fault.
+
 ### Changed
+- Dashboard redesign: sidebar navigation with sections and icons, card-style KPIs, status badges, event cards with
+  one-click review, thin bar charts with tooltips, empty states, an aligned settings view and a theme
+  (`.streamlit/config.toml`, now committed; only `secrets.toml` is ignored).
+- Face blurring is now **off** by default (`SAFEEYE_BLUR_FACES=true` turns it on).
 - README: setup guides for Telegram alerts, Hindi voice alerts, quiet mode and shifts, and the daily report;
   new commands; privacy note on Telegram; updated limitations.
 - `httpx` is now a runtime dependency (Telegram).
