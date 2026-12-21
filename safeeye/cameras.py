@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
-from typing import Annotated, List, Optional, Tuple, Union
+from typing import Annotated, List, Literal, Optional, Tuple, Union
 
 import yaml
 from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
@@ -12,9 +12,13 @@ from pydantic import AfterValidator, BaseModel, Field, field_validator, model_va
 from .config import APP_DIR, Settings
 from .policy import Policy, Zone
 from .rules import ALL_ITEMS
+from .shifts import Shift, check_no_overlap
 
 log = logging.getLogger(__name__)
 EXAMPLE_FILE = APP_DIR / "config" / "cameras.example.yaml"
+
+# live: phone + voice alerts. quiet: events are stored and reported, nobody is alerted.
+AlertMode = Literal["live", "quiet"]
 
 
 def _check_items(items: Optional[List[str]]) -> Optional[List[str]]:
@@ -64,6 +68,10 @@ class CameraConfig(BaseModel):
     checked_ppe: PPEList = None
     zones: List[ZoneConfig] = []
     voice: VoiceConfig = VoiceConfig()
+    alert_mode: Optional[AlertMode] = None  # unset: the site's alert_mode
+
+    def alert_mode_for(self, site: "SiteConfig") -> str:
+        return self.alert_mode or site.alert_mode
 
     def voice_for(self, zone: Optional[str], settings: Settings) -> Tuple[bool, str]:
         """(enabled, language) for a violation in this zone: zone > camera > settings."""
@@ -113,6 +121,9 @@ class CameraConfig(BaseModel):
 
 class SiteConfig(BaseModel):
     name: str = "My site"
+    alert_mode: AlertMode = "live"
+    alerts_only_in_shifts: bool = False
+    shifts: Annotated[List[Shift], AfterValidator(check_no_overlap)] = []
 
 
 class CamerasFile(BaseModel):

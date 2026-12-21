@@ -13,6 +13,11 @@ All notable changes to SafeEye AI are listed here.
   Own cooldown per camera + zone + item (default 30 s), and at most 2 clips queued so old warnings are dropped.
 - `tools/make_voice_clips.py`: makes the clips once with gTTS (or converts your own recording with ffmpeg).
   Clips are git-ignored. `python -m safeeye test-voice` plays one.
+- Quiet mode: `alert_mode: quiet` in `cameras.yaml` (site level, a camera can override it) stores and shows
+  every event but sends no phone or voice alert, for the first weeks of a pilot.
+- Work shifts in `cameras.yaml` (`site.shifts`, local time, may cross midnight; overlaps are rejected when the
+  file loads). With `alerts_only_in_shifts: true`, an event outside every shift is stored without an alert.
+- `python -m safeeye check` and the worker log show the alert mode and the shifts.
 
 ### Changed
 - `httpx` is now a runtime dependency (Telegram).

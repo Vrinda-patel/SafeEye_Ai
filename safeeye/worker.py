@@ -14,7 +14,7 @@ import threading
 import time
 from typing import List, Optional
 
-from .cameras import CameraConfig, load_cameras
+from .cameras import CameraConfig, SiteConfig, load_cameras
 from .config import Settings, get_settings
 from .db import Store, utcnow
 from .drawing import blur_faces, draw_detections, limit_size, write_jpeg_atomic
@@ -43,9 +43,9 @@ class Worker:
         self.frames_total = 0
         self.events_total = 0
 
-    def _voice_wanted(self, cam: CameraConfig) -> bool:
-        """Is voice on for this camera or any of its zones?"""
-        return any(cam.voice_for(z, self.settings)[0] for z in [None, *(z.name for z in cam.zones)])
+    def _voice_wanted(self, cam: CameraConfig, site: SiteConfig) -> bool:
+        """Is voice on for this camera or any of its zones (and the camera not in quiet mode)?"""
+        return cam.alert_mode_for(site) == "live" and any(cam.voice_for(z, self.settings)[0] for z in [None, *(z.name for z in cam.zones)])
 
     def _time_up(self) -> bool:
         return self.max_seconds is not None and time.monotonic() - self._started > self.max_seconds
@@ -67,11 +67,13 @@ class Worker:
         notifiers = self._notifiers if self._notifiers is not None else build_notifiers(self.settings)
         dispatcher = AlertDispatcher(self.store, notifiers, self.settings.alert_cooldown_seconds)
         announcer = self._announcer
-        if announcer is None and self._voice_wanted(cam):
+        if announcer is None and self._voice_wanted(cam, cfg.site):
             announcer = VoiceAnnouncer(self.settings.voice_dir, self.settings.voice_cooldown_seconds)
-        pipeline = Pipeline(cam, self.settings, self._detector, self.store, dispatcher, announcer=announcer)
+        pipeline = Pipeline(cam, self.settings, self._detector, self.store, dispatcher, announcer=announcer,
+                            site=cfg.site)
         target_fps = cam.process_fps or self.settings.process_fps
-        log.info("Worker started: camera=%s source=%s fps=%.1f", cam.id, cam.display_source, target_fps)
+        log.info("Worker started: camera=%s source=%s fps=%.1f alerts=%s%s", cam.id, cam.display_source, target_fps,
+                 cam.alert_mode_for(cfg.site), " (shift hours only)" if cfg.site.alerts_only_in_shifts else "")
 
         backoff = 2.0
         final_status = "stopped"

@@ -124,8 +124,12 @@ def main(argv=None) -> int:
             if caps["unknown"]:
                 print(f"Unused model classes: {', '.join(caps['unknown'])}")
         cfg = load_cameras(settings.cameras_file)
+        shifts = ", ".join(f"{s.name} {s.start}-{s.end}" for s in cfg.site.shifts) or "none (one 'All day' shift)"
+        print(f"Alerts:     {cfg.site.alert_mode}{' (shift hours only)' if cfg.site.alerts_only_in_shifts else ''}"
+              f"; shifts: {shifts}")
         for c in cfg.cameras:
-            print(f"  - {c.id:<12} {'ON ' if c.enabled else 'off'} {c.name} <- {c.display_source}"
+            mode = f" [alerts {c.alert_mode}]" if c.alert_mode else ""
+            print(f"  - {c.id:<12} {'ON ' if c.enabled else 'off'} {c.name} <- {c.display_source}{mode}"
                   f"{' (zones: ' + ', '.join(z.name for z in c.zones) + ')' if c.zones else ''}")
         return 0
     return 1
