@@ -26,6 +26,8 @@ All notable changes to SafeEye AI are listed here.
   "📊 Reports" dashboard page with a day picker.
 
 ### Changed
+- README: setup guides for Telegram alerts, Hindi voice alerts, quiet mode and shifts, and the daily report;
+  new commands; privacy note on Telegram; updated limitations.
 - `httpx` is now a runtime dependency (Telegram).
 - CI now runs `ruff` (settings in `ruff.toml`) before the tests.
 - Dashboard: the "False alarms" metric shows the share of reviewed events, as its help text says (was a count).
