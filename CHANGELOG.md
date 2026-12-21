@@ -28,6 +28,8 @@ All notable changes to SafeEye AI are listed here.
 - Camera on/off switch on the Live page (and `POST /api/cameras/<id>/power`): the worker releases a turned-off
   camera within about a second and remembers the choice after a restart. `/health` does not count a camera that
   was turned off on purpose as a fault.
+- Delete events from the Events page (one, or all shown with the current filters, each after a confirm) and
+  with `DELETE /api/events/<id>`. The alert records and the snapshot picture go too.
 
 ### Changed
 - Dashboard redesign: sidebar navigation with sections and icons, card-style KPIs, status badges, event cards with

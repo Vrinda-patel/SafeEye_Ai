@@ -167,6 +167,12 @@ release the camera within about a second (a laptop webcam's light goes off) and 
 on starts it again. SafeEye remembers the choice after a restart (`data/control/<camera>.paused`). The same
 switch is in the API: `POST /api/cameras/<id>/power` with `{"on": false}`.
 
+### Deleting events
+On the **Events** page each event has a **Delete** button, and **Delete these N** removes every event shown
+with the current filters; both ask first. The event's alert records and snapshot picture are deleted too
+(API: `DELETE /api/events/<id>`). To teach the model, prefer **False alarm** over deleting: those events are
+kept as training data.
+
 ### Using a phone as a camera
 Install an IP camera app on an Android phone (for example "IP Webcam"), connect the phone and PC to the same Wi-Fi,
 start the server in the app and put its video URL (e.g. `http://192.168.1.50:8080/video`) as the camera `source`.

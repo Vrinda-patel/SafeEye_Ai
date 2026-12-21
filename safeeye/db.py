@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from sqlalchemy import (JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text,
-                        create_engine, event, func, select)
+                        create_engine, delete, event, func, select)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 EVENT_STATUSES = ("new", "acknowledged", "false_alarm")
@@ -231,6 +231,20 @@ class Store:
             e.status = status
             e.reviewed_at = utcnow() if status != "new" else None
             return True
+
+    def delete_events(self, event_ids: List[int]) -> List[Dict]:
+        """Delete events and their alert records. Returns the deleted events (for removing snapshot files)."""
+        ids = [int(i) for i in event_ids]
+        if not ids:
+            return []
+        with self.Session.begin() as s:
+            rows = list(s.scalars(select(EventRow).where(EventRow.id.in_(ids))))
+            found = [r.id for r in rows]
+            deleted = [_event_dict(r) for r in rows]
+            if found:
+                s.execute(delete(AlertRow).where(AlertRow.event_id.in_(found)))
+                s.execute(delete(EventRow).where(EventRow.id.in_(found)))
+            return deleted
 
     def stats(self, since: Optional[datetime] = None) -> Dict:
         since = since or utcnow() - timedelta(hours=24)

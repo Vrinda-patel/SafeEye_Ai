@@ -30,6 +30,7 @@ from safeeye.config import get_settings  # noqa: E402
 from safeeye.control import CameraControl  # noqa: E402
 from safeeye.db import Store, to_local, utcnow  # noqa: E402
 from safeeye.drawing import blur_faces, draw_detections, limit_size  # noqa: E402
+from safeeye.maintenance import delete_events  # noqa: E402
 from safeeye.pipeline import MemorySink, Pipeline  # noqa: E402
 from safeeye.report import build_daily_report, format_report_text, last_full_day  # noqa: E402
 from safeeye.rules import PPE_ITEMS, evaluate_frame_rules  # noqa: E402
@@ -313,6 +314,11 @@ def _review(event_id: int, status: str) -> None:
     store.review_event(event_id, status)
 
 
+def _delete(event_ids) -> None:
+    n = len(delete_events(settings, store, event_ids))
+    st.toast(f"Deleted {n} event(s)", icon=":material/delete:")
+
+
 def page_events():
     header("Events", f"One event = a violation that lasted at least {settings.min_violation_seconds:.0f} s. "
                      "Marking false alarms helps improve the model.")
@@ -334,7 +340,13 @@ def page_events():
     if not events:
         empty("No events match these filters", "Try a longer period or another camera.")
         return
-    st.caption(f"{len(events)}{'+' if more else ''} event(s), newest first")
+    count_col, bulk_col = st.columns([3, 1], vertical_alignment="center")
+    count_col.caption(f"{len(events)}{'+' if more else ''} event(s), newest first")
+    with bulk_col.popover(f"Delete these {len(events)}", icon=":material/delete_sweep:", width="stretch"):
+        st.markdown(f"Delete the **{len(events)} event(s)** shown here, with their pictures? This cannot be undone.")
+        st.caption("Tip: marking an event as False alarm keeps it as training data for a better model.")
+        st.button("Yes, delete them", key="bulk_delete", type="primary", icon=":material/delete_forever:",
+                  width="stretch", on_click=_delete, args=([e["id"] for e in events],))
     for e in events:
         with st.container(border=True):
             img_col, info_col, act_col = st.columns([2, 3, 1.4], gap="medium", vertical_alignment="center")
@@ -362,6 +374,10 @@ def page_events():
                 if e["status"] != "new":
                     st.button("Undo", key=f"new{e['id']}", icon=":material/undo:", width="stretch", type="tertiary",
                               on_click=_review, args=(e["id"], "new"))
+                with st.popover("Delete", icon=":material/delete:", width="stretch"):
+                    st.markdown("Delete this event and its picture? This cannot be undone.")
+                    st.button("Yes, delete", key=f"del{e['id']}", type="primary", icon=":material/delete_forever:",
+                              width="stretch", on_click=_delete, args=([e["id"]],))
     if more and st.button("Show more", icon=":material/expand_more:"):
         st.session_state["events_limit"] = limit + EVENTS_PAGE
         st.rerun()

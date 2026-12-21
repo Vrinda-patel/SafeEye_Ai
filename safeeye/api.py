@@ -19,6 +19,7 @@ from .cameras import load_cameras
 from .config import Settings, get_settings
 from .control import CameraControl
 from .db import Store, utcnow
+from .maintenance import delete_events
 from .report import build_daily_report, last_full_day
 
 
@@ -107,6 +108,12 @@ def create_app(settings: Optional[Settings] = None, store: Optional[Store] = Non
         if not store.review_event(event_id, body.status):
             raise HTTPException(404, "event not found")
         return store.get_event(event_id)
+
+    @app.delete("/api/events/{event_id}", status_code=204)
+    def delete_event(event_id: int):
+        """Delete an event, its alert records and its snapshot."""
+        if not delete_events(settings, store, [event_id]):
+            raise HTTPException(404, "event not found")
 
     @app.get("/api/events/{event_id}/snapshot")
     def snapshot(event_id: int):
