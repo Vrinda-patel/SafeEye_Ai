@@ -10,8 +10,11 @@ baseRadius = "10px"
 showWidgetBorder = true
 
 [theme.sidebar]
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F1F5F9"
+# app.py paints a navy gradient over this; the colours keep text and the active item readable
+backgroundColor = "#0B1220"
+secondaryBackgroundColor = "#22344F"
+textColor = "#E2E8F0"
+borderColor = "#22344F"
 
 [client]
 toolbarMode = "minimal"

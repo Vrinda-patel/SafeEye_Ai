@@ -39,16 +39,33 @@ st.set_page_config(page_title="SafeEye AI", page_icon="🛡️", layout="wide")
 
 # Design tokens (the theme itself is in .streamlit/config.toml)
 ACCENT = "#C2410C"        # safety orange, dark enough for white text
-BAR = "#EA580C"           # chart bars
+BAR = "#EA580C"           # chart bars (gradient from BAR_LIGHT to BAR)
+BAR_LIGHT = "#FB923C"
 INK_MUTED = "#64748B"
+NAVY = "#0B1220"          # sidebar / header gradient: deep navy -> steel blue
+NAVY_2 = "#1E3A5F"
 
 st.markdown(f"""
 <style>
-  .block-container {{padding-top: 2rem; padding-bottom: 3rem; max-width: 1280px;}}
-  .se-head h1 {{font-size: 1.75rem; font-weight: 700; margin: 0; padding: 0; letter-spacing: -0.01em;}}
-  .se-head p {{color: {INK_MUTED}; margin: .25rem 0 1.25rem 0; font-size: .95rem;}}
-  .se-brand {{font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; margin-bottom: .1rem;}}
-  .se-brand span {{color: {ACCENT};}}
+  .block-container {{padding-top: 1.5rem; padding-bottom: 3rem; max-width: 1280px;}}
+
+  /* Page header: a calm navy band with a hint of safety orange at the far end */
+  .se-head {{position: relative; overflow: hidden; border-radius: 16px; padding: 1.4rem 1.6rem 1.3rem;
+             margin-bottom: 1.25rem; color: #F8FAFC;
+             background: linear-gradient(115deg, {NAVY} 0%, #13213A 50%, {NAVY_2} 100%);
+             box-shadow: 0 8px 24px -12px rgba(15, 23, 42, .45);}}
+  .se-head::after {{content: ""; position: absolute; right: -40px; top: -90px; width: 240px; height: 240px;
+                    border-radius: 50%; background: radial-gradient(circle, rgba(249,115,22,.30), transparent 68%);}}
+  .se-head h1 {{font-size: 1.6rem; font-weight: 700; margin: 0; padding: 0; letter-spacing: -0.01em;
+                color: #FFFFFF;}}
+  .se-head p {{color: #CBD5E1; margin: .3rem 0 0 0; font-size: .93rem; max-width: 70ch;}}
+
+  /* Sidebar: deep navy gradient */
+  [data-testid="stSidebar"] {{background: linear-gradient(180deg, {NAVY} 0%, #111C31 55%, #172A46 100%);}}
+  [data-testid="stSidebar"] hr {{border-color: rgba(148,163,184,.18);}}
+  .se-brand {{font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; margin-bottom: .2rem; color: #F8FAFC;}}
+  .se-brand span {{background: linear-gradient(90deg, {BAR_LIGHT}, #F59E0B); -webkit-background-clip: text;
+                   background-clip: text; color: transparent;}}
   .se-section {{font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
                 color: {INK_MUTED}; margin: 1.25rem 0 .5rem 0;}}
   .se-empty {{border: 1px dashed #CBD5E1; border-radius: 12px; padding: 2.5rem 1rem; text-align: center;
@@ -61,7 +78,11 @@ st.markdown(f"""
   .se-kv tr:last-child th, .se-kv tr:last-child td {{border-bottom: 0;}}
   .se-kv th {{width: 45%; font-weight: 400; color: {INK_MUTED}; padding-right: 1rem;}}
   .se-kv code {{font-size: .8rem; word-break: break-all;}}
-  [data-testid="stMetric"] {{background: #FFFFFF;}}
+  /* KPI cards: white, with a thin orange -> amber line on top */
+  [data-testid="stMetric"] {{background: linear-gradient(#FFFFFF, #FFFFFF) padding-box,
+                                         linear-gradient(90deg, {ACCENT}, #F59E0B) border-box;
+                             border-top: 3px solid transparent !important;
+                             box-shadow: 0 1px 2px rgba(15, 23, 42, .05);}}
   [data-testid="stMetricLabel"] p {{font-weight: 600; color: {INK_MUTED};}}
 </style>""", unsafe_allow_html=True)
 
@@ -150,7 +171,11 @@ def bar_chart(labels, values, horizontal=False, height=260, keep_order=False, ti
     sort = None if keep_order else "-x" if horizontal else "-y"
     cat = alt.X if not horizontal else alt.Y
     val = alt.Y if not horizontal else alt.X
-    mark = {"color": BAR, "cornerRadiusEnd": 4, **({"size": 14} if horizontal else {})}
+    # gradient runs from the baseline (lighter) to the bar end (stronger)
+    fill = alt.Gradient(gradient="linear", stops=[alt.GradientStop(color=BAR_LIGHT, offset=0),
+                                                  alt.GradientStop(color=BAR, offset=1)],
+                        x1=0, x2=1 if horizontal else 0, y1=0 if horizontal else 1, y2=0)
+    mark = {"color": fill, "cornerRadiusEnd": 4, **({"size": 14} if horizontal else {})}
     chart = alt.Chart(df).mark_bar(**mark).encode(
         cat("label:N", sort=sort, title=None,
             axis=alt.Axis(labelAngle=0, labelLimit=180, ticks=False, labelOverlap=True)),

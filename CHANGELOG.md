@@ -32,7 +32,8 @@ All notable changes to SafeEye AI are listed here.
 ### Changed
 - Dashboard redesign: sidebar navigation with sections and icons, card-style KPIs, status badges, event cards with
   one-click review, thin bar charts with tooltips, empty states, an aligned settings view and a theme
-  (`.streamlit/config.toml`, now committed; only `secrets.toml` is ignored).
+  (`.streamlit/config.toml`, now committed; only `secrets.toml` is ignored). Navy gradient sidebar and page
+  headers, an orange-to-amber accent on the KPI cards and gradient chart bars.
 - Face blurring is now **off** by default (`SAFEEYE_BLUR_FACES=true` turns it on).
 - README: setup guides for Telegram alerts, Hindi voice alerts, quiet mode and shifts, and the daily report;
   new commands; privacy note on Telegram; updated limitations.
