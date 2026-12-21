@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import date
 
 
 def main(argv=None) -> int:
@@ -34,6 +35,9 @@ def main(argv=None) -> int:
     tv = sub.add_parser("test-voice", help="play one spoken alert on this PC's speaker")
     tv.add_argument("--item", default="helmet")
     tv.add_argument("--language", default=None)
+    rp = sub.add_parser("report", help="print the daily report (default: the last full site day)")
+    rp.add_argument("--day", type=date.fromisoformat, default=None, help="site day, YYYY-MM-DD")
+    rp.add_argument("--send", action="store_true", help="also send it through the report channels")
     args = p.parse_args(argv)
 
     from .config import get_settings
@@ -92,6 +96,32 @@ def main(argv=None) -> int:
                 failed += 1
                 print(f"  {n.name}: FAILED - {e}")
         return 1 if failed else 0
+    if args.cmd == "report":
+        from datetime import datetime
+
+        from .cameras import load_cameras
+        from .db import Store
+        from .notify import build_notifiers
+        from .report import build_daily_report, format_report_text, last_full_day
+        site = load_cameras(settings.cameras_file).site
+        day = args.day or last_full_day(site, datetime.now())
+        subject, body = format_report_text(build_daily_report(Store(settings.database_url), site, day))
+        print(f"{subject}\n\n{body}")
+        if not args.send:
+            return 0
+        notifiers = [n for n in build_notifiers(settings) if n.name in site.report.channels]
+        if not notifiers:
+            print(f"\nNot sent: no configured channel in {site.report.channels} (see .env.example).")
+            return 1
+        failed = 0
+        for n in notifiers:
+            try:
+                n.send(subject, body, None)
+                print(f"  {n.name}: sent")
+            except Exception as e:
+                failed += 1
+                print(f"  {n.name}: FAILED - {e}")
+        return 1 if failed else 0
     if args.cmd == "test-voice":
         from .voice import VoiceAnnouncer
         lang = args.language or settings.voice_language
@@ -127,6 +157,8 @@ def main(argv=None) -> int:
         shifts = ", ".join(f"{s.name} {s.start}-{s.end}" for s in cfg.site.shifts) or "none (one 'All day' shift)"
         print(f"Alerts:     {cfg.site.alert_mode}{' (shift hours only)' if cfg.site.alerts_only_in_shifts else ''}"
               f"; shifts: {shifts}")
+        rep = cfg.site.report
+        print(f"Report:     {'daily at ' + rep.time + ' via ' + ', '.join(rep.channels) if rep.enabled else 'off'}")
         for c in cfg.cameras:
             mode = f" [alerts {c.alert_mode}]" if c.alert_mode else ""
             print(f"  - {c.id:<12} {'ON ' if c.enabled else 'off'} {c.name} <- {c.display_source}{mode}"

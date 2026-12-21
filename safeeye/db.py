@@ -24,6 +24,11 @@ def to_local(dt: Optional[datetime]) -> Optional[datetime]:
     return dt.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None) if dt else None
 
 
+def local_to_utc(dt: datetime) -> datetime:
+    """Local time of this PC (naive) -> UTC (naive, as stored)."""
+    return dt.astimezone(timezone.utc).replace(tzinfo=None)
+
+
 class Base(DeclarativeBase):
     pass
 
@@ -204,6 +209,13 @@ class Store:
         with self.Session() as s:
             return [_event_dict(e) for e in s.scalars(q.limit(min(limit, 1000)).offset(offset))]
 
+    def events_between(self, since: datetime, until: datetime) -> List[Dict]:
+        """Every event with since <= detected_at < until (UTC), oldest first, no limit (for reports)."""
+        q = (select(EventRow).where(EventRow.detected_at >= since, EventRow.detected_at < until)
+             .order_by(EventRow.detected_at, EventRow.id))
+        with self.Session() as s:
+            return [_event_dict(e) for e in s.scalars(q)]
+
     def get_event(self, event_id: int) -> Optional[Dict]:
         with self.Session() as s:
             e = s.get(EventRow, event_id)
@@ -242,3 +254,11 @@ class Store:
             q = select(AlertRow).where(AlertRow.event_id == event_id).order_by(AlertRow.id)
             return [{"channel": a.channel, "status": a.status, "error": a.error, "created_at": a.created_at}
                     for a in s.scalars(q)]
+
+    def alerted_event_ids(self, since: datetime, until: datetime) -> set:
+        """Ids of events detected in [since, until) that reached someone (at least one alert `sent`)."""
+        q = (select(AlertRow.event_id).join(EventRow, EventRow.id == AlertRow.event_id)
+             .where(AlertRow.status == "sent", EventRow.detected_at >= since, EventRow.detected_at < until)
+             .distinct())
+        with self.Session() as s:
+            return set(s.scalars(q))

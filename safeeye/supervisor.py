@@ -19,10 +19,13 @@ from .cameras import load_cameras
 from .config import APP_DIR, Settings
 from .db import Store
 from .maintenance import cleanup_snapshots
+from .notify import build_notifiers
+from .report import ReportScheduler
 
 log = logging.getLogger("safeeye.supervisor")
 IS_WINDOWS = platform.system() == "Windows"
 CLEANUP_EVERY_S = 3600
+REPORT_CHECK_EVERY_S = 60
 
 
 @dataclass
@@ -78,7 +81,9 @@ def build_children(settings: Settings, with_api: bool, with_ui: bool, only: Opti
 def run_all(settings: Settings, with_api: bool = True, with_ui: bool = False,
             only: Optional[List[str]] = None, max_seconds: Optional[float] = None) -> int:
     store = Store(settings.database_url)
-    store.sync_config(load_cameras(settings.cameras_file))
+    cfg = load_cameras(settings.cameras_file)
+    store.sync_config(cfg)
+    reports = ReportScheduler(store, cfg.site, build_notifiers(settings), settings.data_dir / "report_state.json")
     children = build_children(settings, with_api, with_ui, only)
     if not any(c.name.startswith("worker:") for c in children):
         log.warning("No enabled cameras in %s", settings.cameras_file)
@@ -101,7 +106,7 @@ def run_all(settings: Settings, with_api: bool = True, with_ui: bool = False,
     if with_api:
         log.info("API: http://%s:%s/docs", settings.api_host, settings.api_port)
 
-    last_cleanup = 0.0
+    last_cleanup = last_report_check = 0.0
     started = time.monotonic()
     try:
         while not stopping:
@@ -133,6 +138,12 @@ def run_all(settings: Settings, with_api: bool = True, with_ui: bool = False,
                     cleanup_snapshots(settings)
                 except Exception:
                     log.exception("Snapshot cleanup failed")
+            if now - last_report_check >= REPORT_CHECK_EVERY_S:
+                last_report_check = now
+                try:
+                    reports.tick()
+                except Exception:
+                    log.exception("Daily report failed")
             time.sleep(1.0)
     finally:
         log.info("Shutting down...")

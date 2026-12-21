@@ -149,8 +149,8 @@ cameras:
 - events by zone, by shift, by violation type, and by hour (0-23);
 - the top 3 hotspots (zone + violation type + hour band with the most events);
 - false-alarm share (KPI 2);
-- phone alerts sent per shift, counted from the `alerts` table with status `sent`, excluding
-  voice (KPI 1);
+- phone alerts sent per shift (KPI 1): events with at least one `sent` row in the `alerts` table,
+  so one event sent by Telegram and email counts once. Voice is not stored there;
 - camera uptime is **not** included (no data for it yet).
 
 **Delivery:**
@@ -158,8 +158,12 @@ cameras:
 - **Scheduling:** the supervisor loop already runs an hourly cleanup. It also checks once a
   minute whether the report time has passed. If it has, it sends yesterday's site day.
 - **No duplicates:** the last sent day is stored in `data/report_state.json`, so a restart never
-  sends twice. A missed report (PC was off) is sent once on the next start.
-- **API:** `GET /reports/daily?day=YYYY-MM-DD` returns the JSON. The default is the last full
+  sends twice. A missed report (PC was off) is sent once on the next start; only the latest
+  finished day is sent, not a backlog. On the very first start (no state file) nothing old is
+  sent: the first report is for the current day. If every channel fails, it retries after
+  15 minutes.
+- **API:** `GET /api/reports/daily?day=YYYY-MM-DD` returns the JSON (under `/api` like the other
+  endpoints). The default is the last full
   site day.
 - **Dashboard:** a new "📊 Reports" page with a day picker and the KPIs, plus charts by
   zone/shift/hour and the hotspot list.
@@ -200,7 +204,7 @@ cameras:
 8. **Scheduling:**
    - The report is not sent before its time and is sent once after it.
    - After a restart there is no second send, and a missed day is sent once.
-9. **API:** `GET /reports/daily` returns 200 with the expected keys, and a bad date returns 422.
+9. **API:** `GET /api/reports/daily` returns 200 with the expected keys, and a bad date returns 422.
 10. **Back-compat:** the old `cameras.example.yaml` (without new keys) still loads, and all 47
     existing tests stay green. `ruff check .` passes in CI.
 

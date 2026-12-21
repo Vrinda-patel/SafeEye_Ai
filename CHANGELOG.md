@@ -18,6 +18,12 @@ All notable changes to SafeEye AI are listed here.
 - Work shifts in `cameras.yaml` (`site.shifts`, local time, may cross midnight; overlaps are rejected when the
   file loads). With `alerts_only_in_shifts: true`, an event outside every shift is stored without an alert.
 - `python -m safeeye check` and the worker log show the alert mode and the shifts.
+- Daily report of the last site day (a site day starts with the first shift, so a night shift is not split):
+  violations by zone, shift, type and hour, the top 3 hotspots, the false-alarm share and phone alerts sent
+  per shift. The supervisor sends it once a day at `site.report.time` (default 08:15) via Telegram/email;
+  `data/report_state.json` stops double sends after a restart, and a missed day is sent once. No database change.
+- `python -m safeeye report [--day YYYY-MM-DD] [--send]`, `GET /api/reports/daily?day=YYYY-MM-DD`, and a
+  "📊 Reports" dashboard page with a day picker.
 
 ### Changed
 - `httpx` is now a runtime dependency (Telegram).

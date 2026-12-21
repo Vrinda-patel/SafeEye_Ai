@@ -6,7 +6,7 @@ Listens on localhost only by default: there is no login yet (Phase 3).
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import List, Literal, Optional
 
@@ -15,8 +15,10 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from . import __version__
+from .cameras import load_cameras
 from .config import Settings, get_settings
 from .db import Store, utcnow
+from .report import build_daily_report, last_full_day
 
 
 class ReviewIn(BaseModel):
@@ -97,5 +99,10 @@ def create_app(settings: Optional[Settings] = None, store: Optional[Store] = Non
     @app.get("/api/stats")
     def stats(hours: float = Query(24, gt=0)):
         return store.stats(utcnow() - timedelta(hours=hours))
+
+    @app.get("/api/reports/daily")
+    def daily_report(day: Optional[date] = Query(None, description="site day, YYYY-MM-DD; default: the last full one")):
+        site = load_cameras(settings.cameras_file).site
+        return build_daily_report(store, site, day or last_full_day(site, datetime.now()))
 
     return app

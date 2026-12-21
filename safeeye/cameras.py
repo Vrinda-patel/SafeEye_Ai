@@ -12,7 +12,7 @@ from pydantic import AfterValidator, BaseModel, Field, field_validator, model_va
 from .config import APP_DIR, Settings
 from .policy import Policy, Zone
 from .rules import ALL_ITEMS
-from .shifts import Shift, check_no_overlap
+from .shifts import HHMM, Shift, check_no_overlap
 
 log = logging.getLogger(__name__)
 EXAMPLE_FILE = APP_DIR / "config" / "cameras.example.yaml"
@@ -119,11 +119,19 @@ class CameraConfig(BaseModel):
         return zones
 
 
+class ReportConfig(BaseModel):
+    """Daily report of the last site day, sent once a day at `time` (local)."""
+    enabled: bool = True
+    time: str = Field("08:15", pattern=HHMM)
+    channels: List[Literal["telegram", "email"]] = ["telegram", "email"]
+
+
 class SiteConfig(BaseModel):
     name: str = "My site"
     alert_mode: AlertMode = "live"
     alerts_only_in_shifts: bool = False
     shifts: Annotated[List[Shift], AfterValidator(check_no_overlap)] = []
+    report: ReportConfig = ReportConfig()
 
 
 class CamerasFile(BaseModel):

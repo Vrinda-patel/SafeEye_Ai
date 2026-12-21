@@ -8,7 +8,7 @@ This page only reads them, so monitoring keeps running when the browser is close
 """
 import os
 import tempfile
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 os.environ.setdefault("STREAMLIT_SERVER_FILE_WATCHER_TYPE", "poll")  # avoids a torch + watcher clash
@@ -26,6 +26,7 @@ from safeeye.config import get_settings  # noqa: E402
 from safeeye.db import Store, to_local, utcnow  # noqa: E402
 from safeeye.drawing import blur_faces, draw_detections, limit_size  # noqa: E402
 from safeeye.pipeline import MemorySink, Pipeline  # noqa: E402
+from safeeye.report import build_daily_report, format_report_text, last_full_day  # noqa: E402
 from safeeye.rules import PPE_ITEMS, evaluate_frame_rules  # noqa: E402
 from safeeye.sources import FileSource  # noqa: E402
 
@@ -70,7 +71,7 @@ store = get_store()
 camera_names = {c["id"]: c["name"] for c in store.list_cameras()}
 
 st.sidebar.title("🛡️ SafeEye AI")
-page = st.sidebar.radio("Menu", ["🏠 Overview", "📹 Live", "🚨 Events", "📸 Test an image",
+page = st.sidebar.radio("Menu", ["🏠 Overview", "📹 Live", "🚨 Events", "📊 Reports", "📸 Test an image",
                                  "🎞️ Test a video", "⚙️ Settings"], label_visibility="collapsed")
 st.sidebar.caption(f"Version {__version__}")
 
@@ -328,6 +329,53 @@ def page_test_video():
                                f"safeeye_{Path(up.name).stem}.mp4", "video/mp4")
 
 
+# ---------------------------------------------------------------- Reports
+def page_reports():
+    st.title("Daily report")
+    try:
+        site = load_cameras(settings.cameras_file).site
+    except Exception as e:
+        st.error(f"cameras.yaml has an error: {e}")
+        return
+    shifts = ", ".join(f"{s.name} {s.start}-{s.end}" for s in site.shifts) or "no shifts set (midnight to midnight)"
+    st.caption(f"A site day starts with the first shift. Shifts: {shifts}. "
+               + (f"Sent every day at {site.report.time} via {', '.join(site.report.channels)}."
+                  if site.report.enabled else "Automatic sending is off."))
+    day = st.date_input("Site day", value=last_full_day(site, datetime.now()), format="DD/MM/YYYY")
+    r = build_daily_report(store, site, day)
+    t = r["totals"]
+    st.caption(f"From {r['from'].replace('T', ' ')} to {r['to'].replace('T', ' ')} (this PC's time)")
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Violations", t["events"])
+    c2.metric("Not reviewed", t["unreviewed"])
+    c3.metric("False-alarm share", f"{r['false_alarm_share']:.0%}" if r["false_alarm_share"] is not None else "-",
+              help="False alarms as a share of reviewed events (confirmed + false alarm).")
+    c4.metric("Phone alerts sent", r["alerts_sent"], help="Events that reached a supervisor by Telegram or email.")
+    if t["events"] == 0:
+        st.success("No violations recorded on this day.")
+        return
+
+    left, right = st.columns(2)
+    with left:
+        st.subheader("By zone")
+        st.bar_chart(pd.Series(r["by_zone"], name="violations"), horizontal=True)
+    with right:
+        st.subheader("By shift")
+        shift_df = pd.DataFrame({"violations": r["by_shift"], "phone alerts": r["alerts_by_shift"]}).fillna(0)
+        st.dataframe(shift_df.astype(int), width="stretch")
+        st.subheader("Hotspots")
+        for i, h in enumerate(r["hotspots"], 1):
+            st.markdown(f"**{i}. {h['zone']}**, {h['type']}, {h['hours']}: {h['events']} violation(s)")
+    st.subheader("By hour of day")
+    st.bar_chart(pd.Series(r["by_hour"], index=[f"{h:02d}:00" for h in range(24)], name="violations"))
+    with st.expander("Table and message text"):
+        st.dataframe(pd.DataFrame({"type": list(r["by_type"]), "violations": list(r["by_type"].values())}),
+                     hide_index=True)
+        subject, body = format_report_text(r)
+        st.code(f"{subject}\n\n{body}", language=None)
+
+
 # ---------------------------------------------------------------- Settings
 def page_settings():
     st.title("Settings")
@@ -362,6 +410,6 @@ def page_settings():
     st.markdown(f"- Data folder: `{s.data_dir}`\n- Database: `{s.database_url.split('///')[-1]}`")
 
 
-{"🏠 Overview": page_overview, "📹 Live": page_live, "🚨 Events": page_events,
+{"🏠 Overview": page_overview, "📹 Live": page_live, "🚨 Events": page_events, "📊 Reports": page_reports,
  "📸 Test an image": page_test_image, "🎞️ Test a video": page_test_video,
  "⚙️ Settings": page_settings}[page]()
