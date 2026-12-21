@@ -4,8 +4,10 @@ from __future__ import annotations
 import logging
 import shutil
 from datetime import date, datetime, timedelta
+from typing import Iterable, List
 
 from .config import Settings
+from .db import Store
 
 log = logging.getLogger(__name__)
 
@@ -27,3 +29,18 @@ def cleanup_snapshots(settings: Settings, today: date | None = None) -> int:
     if removed:
         log.info("Deleted %d snapshot folder(s) older than %s", removed, cutoff)
     return removed
+
+
+def delete_events(settings: Settings, store: Store, event_ids: Iterable[int]) -> List[int]:
+    """Delete events, their alert records and their snapshot pictures. Returns the ids deleted."""
+    deleted = store.delete_events(list(event_ids))
+    root = settings.data_dir.resolve()
+    for e in deleted:
+        if not e["snapshot_path"]:
+            continue
+        path = (settings.data_dir / e["snapshot_path"]).resolve()
+        if path.is_relative_to(root):          # never touch a file outside the data folder
+            path.unlink(missing_ok=True)
+    if deleted:
+        log.info("Deleted %d event(s): %s", len(deleted), [e["id"] for e in deleted])
+    return [e["id"] for e in deleted]

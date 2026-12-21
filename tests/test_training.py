@@ -51,7 +51,7 @@ def _roboflow_dataset(root: Path) -> None:
 def _labels(out: Path, split: str):
     rows = {}
     for f in (out / "labels" / split).glob("*.txt"):
-        rows[f.stem] = [l.split() for l in f.read_text().splitlines() if l.strip()]
+        rows[f.stem] = [line.split() for line in f.read_text().splitlines() if line.strip()]
     return rows
 
 

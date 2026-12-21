@@ -6,9 +6,28 @@
 #   required_ppe: absence on a detected person is a violation
 #   checked_ppe:  an explicit "No-X" detection (e.g. No-Helmet) is a violation
 # Defaults come from SAFEEYE_REQUIRED_PPE / SAFEEYE_CHECKED_PPE (helmet,vest / helmet,vest,shoes).
+#
+# Spoken alerts (PC speaker): voice: {enabled: true, language: hi} on a camera or zone.
+# Unset values fall back to the camera, then to SAFEEYE_VOICE_ENABLED / SAFEEYE_VOICE_LANGUAGE.
+#
+# Alerts: alert_mode live = phone + voice alerts; quiet = events are only stored and shown on
+# the dashboard (good for the first weeks of a pilot). A camera can override the site's mode.
+# alerts_only_in_shifts: true = no alerts outside the shifts below (events are still stored).
+# Shifts use this PC's local time; a shift may cross midnight. They must not overlap.
+# Events between shifts count as "Off-shift" in the report.
 
 site:
   name: Demo site
+  alert_mode: live              # live | quiet
+  alerts_only_in_shifts: false
+  shifts:
+    - {name: Day,   start: "08:00", end: "20:00"}
+    - {name: Night, start: "20:00", end: "08:00"}
+  # Daily report of the last site day (a site day starts with the first shift: 08:00 to 08:00).
+  report:
+    enabled: true
+    time: "08:15"               # local time it is sent
+    channels: [telegram, email] # only channels configured in .env are used
 
 cameras:
   # Laptop / USB webcam (0 = first camera, 1 = second, ...)
@@ -32,11 +51,14 @@ cameras:
     enabled: false
     required_ppe: [helmet, vest]
     checked_ppe: [helmet, vest, shoes]
+    voice: {enabled: true, language: hi}   # say "Kripya helmet pehniye" at the gate
+    # alert_mode: quiet                    # optional: only record this camera, no alerts
     zones:
       # Polygon points are fractions of the image: [x, y], 0..1 (top-left is [0, 0]).
       - name: Welding bay
         polygon: [[0.0, 0.0], [0.5, 0.0], [0.5, 1.0], [0.0, 1.0]]
         checked_ppe: [helmet, vest, shoes, gloves, goggles]
+        voice: {enabled: false}            # too loud to hear there: phone alerts only
       - name: Site office
         polygon: [[0.8, 0.0], [1.0, 0.0], [1.0, 0.4], [0.8, 0.4]]
         ignore: true

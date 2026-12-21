@@ -70,7 +70,9 @@ def test_alert_cooldown_limits_alerts_not_events(settings):
     store = make_store(settings)
     notifier = FakeNotifier()
     dispatcher = AlertDispatcher(store, [notifier], cooldown_s=120)
-    two_people = lambda i: [det("No-Helmet", HEAD, 0.8, 1), det("No-Helmet", [400, 100, 450, 150], 0.8, 2)]
+    def two_people(i):
+        return [det("No-Helmet", HEAD, 0.8, 1), det("No-Helmet", [400, 100, 450, 150], 0.8, 2)]
+
     p = Pipeline(CameraConfig(id="cam1", name="Gate", source=0), settings, StubDetector(two_people), store, dispatcher)
     feed(p, 30)
     dispatcher.shutdown(wait=True)

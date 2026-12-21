@@ -13,7 +13,7 @@ __pycache__/
 .pytest_cache/
 
 # Streamlit
-.streamlit/
+.streamlit/secrets.toml
 
 # OS files
 .DS_Store
@@ -31,3 +31,7 @@ yolo*.pt
 logs/
 flask_outputs/
 flask_uploads/
+
+# Spoken-alert clips: made locally by tools/make_voice_clips.py
+assets/voice/**/*.wav
+assets/voice/**/*.mp3

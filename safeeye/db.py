@@ -9,8 +9,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from sqlalchemy import (JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text,
-                        create_engine, event, func, select)
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+                        create_engine, delete, event, func, select)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 EVENT_STATUSES = ("new", "acknowledged", "false_alarm")
 
@@ -22,6 +22,11 @@ def utcnow() -> datetime:
 def to_local(dt: Optional[datetime]) -> Optional[datetime]:
     """UTC (naive, as stored) -> local time of this PC, for display."""
     return dt.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None) if dt else None
+
+
+def local_to_utc(dt: datetime) -> datetime:
+    """Local time of this PC (naive) -> UTC (naive, as stored)."""
+    return dt.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 class Base(DeclarativeBase):
@@ -204,6 +209,13 @@ class Store:
         with self.Session() as s:
             return [_event_dict(e) for e in s.scalars(q.limit(min(limit, 1000)).offset(offset))]
 
+    def events_between(self, since: datetime, until: datetime) -> List[Dict]:
+        """Every event with since <= detected_at < until (UTC), oldest first, no limit (for reports)."""
+        q = (select(EventRow).where(EventRow.detected_at >= since, EventRow.detected_at < until)
+             .order_by(EventRow.detected_at, EventRow.id))
+        with self.Session() as s:
+            return [_event_dict(e) for e in s.scalars(q)]
+
     def get_event(self, event_id: int) -> Optional[Dict]:
         with self.Session() as s:
             e = s.get(EventRow, event_id)
@@ -219,6 +231,20 @@ class Store:
             e.status = status
             e.reviewed_at = utcnow() if status != "new" else None
             return True
+
+    def delete_events(self, event_ids: List[int]) -> List[Dict]:
+        """Delete events and their alert records. Returns the deleted events (for removing snapshot files)."""
+        ids = [int(i) for i in event_ids]
+        if not ids:
+            return []
+        with self.Session.begin() as s:
+            rows = list(s.scalars(select(EventRow).where(EventRow.id.in_(ids))))
+            found = [r.id for r in rows]
+            deleted = [_event_dict(r) for r in rows]
+            if found:
+                s.execute(delete(AlertRow).where(AlertRow.event_id.in_(found)))
+                s.execute(delete(EventRow).where(EventRow.id.in_(found)))
+            return deleted
 
     def stats(self, since: Optional[datetime] = None) -> Dict:
         since = since or utcnow() - timedelta(hours=24)
@@ -242,3 +268,11 @@ class Store:
             q = select(AlertRow).where(AlertRow.event_id == event_id).order_by(AlertRow.id)
             return [{"channel": a.channel, "status": a.status, "error": a.error, "created_at": a.created_at}
                     for a in s.scalars(q)]
+
+    def alerted_event_ids(self, since: datetime, until: datetime) -> set:
+        """Ids of events detected in [since, until) that reached someone (at least one alert `sent`)."""
+        q = (select(AlertRow.event_id).join(EventRow, EventRow.id == AlertRow.event_id)
+             .where(AlertRow.status == "sent", EventRow.detected_at >= since, EventRow.detected_at < until)
+             .distinct())
+        with self.Session() as s:
+            return set(s.scalars(q))

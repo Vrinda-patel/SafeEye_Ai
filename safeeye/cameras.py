@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
-from typing import Annotated, List, Optional, Union
+from typing import Annotated, List, Literal, Optional, Tuple, Union
 
 import yaml
 from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
@@ -12,9 +12,13 @@ from pydantic import AfterValidator, BaseModel, Field, field_validator, model_va
 from .config import APP_DIR, Settings
 from .policy import Policy, Zone
 from .rules import ALL_ITEMS
+from .shifts import HHMM, Shift, check_no_overlap
 
 log = logging.getLogger(__name__)
 EXAMPLE_FILE = APP_DIR / "config" / "cameras.example.yaml"
+
+# live: phone + voice alerts. quiet: events are stored and reported, nobody is alerted.
+AlertMode = Literal["live", "quiet"]
 
 
 def _check_items(items: Optional[List[str]]) -> Optional[List[str]]:
@@ -30,12 +34,19 @@ def _check_items(items: Optional[List[str]]) -> Optional[List[str]]:
 PPEList = Annotated[Optional[List[str]], AfterValidator(_check_items)]
 
 
+class VoiceConfig(BaseModel):
+    """Spoken alerts. Unset fields fall back to the camera, then to SAFEEYE_VOICE_* settings."""
+    enabled: Optional[bool] = None
+    language: Optional[str] = Field(None, pattern=r"^[a-z]{2,3}$")
+
+
 class ZoneConfig(BaseModel):
     name: str
     polygon: List[List[float]] = Field(min_length=3)
     required_ppe: PPEList = None
     checked_ppe: PPEList = None
     ignore: bool = False
+    voice: VoiceConfig = VoiceConfig()
 
     @field_validator("polygon")
     @classmethod
@@ -56,6 +67,18 @@ class CameraConfig(BaseModel):
     required_ppe: PPEList = None
     checked_ppe: PPEList = None
     zones: List[ZoneConfig] = []
+    voice: VoiceConfig = VoiceConfig()
+    alert_mode: Optional[AlertMode] = None  # unset: the site's alert_mode
+
+    def alert_mode_for(self, site: "SiteConfig") -> str:
+        return self.alert_mode or site.alert_mode
+
+    def voice_for(self, zone: Optional[str], settings: Settings) -> Tuple[bool, str]:
+        """(enabled, language) for a violation in this zone: zone > camera > settings."""
+        z = next((z.voice for z in self.zones if z.name == zone), VoiceConfig())
+        enabled = next((x for x in (z.enabled, self.voice.enabled) if x is not None), settings.voice_enabled)
+        language = z.language or self.voice.language or settings.voice_language
+        return enabled, language
 
     @property
     def is_file(self) -> bool:
@@ -96,8 +119,19 @@ class CameraConfig(BaseModel):
         return zones
 
 
+class ReportConfig(BaseModel):
+    """Daily report of the last site day, sent once a day at `time` (local)."""
+    enabled: bool = True
+    time: str = Field("08:15", pattern=HHMM)
+    channels: List[Literal["telegram", "email"]] = ["telegram", "email"]
+
+
 class SiteConfig(BaseModel):
     name: str = "My site"
+    alert_mode: AlertMode = "live"
+    alerts_only_in_shifts: bool = False
+    shifts: Annotated[List[Shift], AfterValidator(check_no_overlap)] = []
+    report: ReportConfig = ReportConfig()
 
 
 class CamerasFile(BaseModel):

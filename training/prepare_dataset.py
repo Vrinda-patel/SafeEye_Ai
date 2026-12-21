@@ -95,7 +95,7 @@ def read_names(root: Path) -> List[str]:
             return [str(n) for n in names]
     classes = root / "classes.txt"  # CVAT / LabelImg style
     if classes.exists():
-        return [l.strip() for l in classes.read_text(encoding="utf-8").splitlines() if l.strip()]
+        return [line.strip() for line in classes.read_text(encoding="utf-8").splitlines() if line.strip()]
     raise SystemExit(f"No data.yaml or classes.txt in {root}")
 
 

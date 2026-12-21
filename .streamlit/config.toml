@@ -1,0 +1,20 @@
+# Dashboard theme (committed). Put secrets in .streamlit/secrets.toml, which is git-ignored.
+[theme]
+base = "light"
+primaryColor = "#C2410C"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#EEF2F7"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+baseRadius = "10px"
+showWidgetBorder = true
+
+[theme.sidebar]
+# app.py paints a navy gradient over this; the colours keep text and the active item readable
+backgroundColor = "#0B1220"
+secondaryBackgroundColor = "#22344F"
+textColor = "#E2E8F0"
+borderColor = "#22344F"
+
+[client]
+toolbarMode = "minimal"

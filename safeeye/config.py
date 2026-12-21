@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -63,7 +63,7 @@ class Settings(BaseSettings):
 
     # Storage and privacy
     snapshot_retention_days: int = 30
-    blur_faces: bool = True
+    blur_faces: bool = False             # pixelate faces in snapshots and live previews
     live_frame_interval: float = 1.0
     camera_stale_seconds: float = 15.0
 
@@ -82,12 +82,25 @@ class Settings(BaseSettings):
     alert_from: Optional[str] = Field(None, validation_alias=_alias("SAFEEYE_ALERT_FROM", "ALERT_FROM"))
     alert_to: Optional[str] = Field(None, validation_alias=_alias("SAFEEYE_ALERT_TO", "ALERT_TO"))
 
+    # Telegram alerts (bot token from @BotFather; chat ids from `python -m safeeye telegram-chats`)
+    telegram_enabled: bool = True
+    telegram_token: Optional[str] = None
+    telegram_chat_ids: str = ""  # comma-separated; group chat ids are negative
+
+    # Spoken alerts on the PC speaker (cameras and zones can override in cameras.yaml)
+    voice_enabled: bool = False
+    voice_language: str = Field("hi", pattern=r"^[a-z]{2,3}$")
+    voice_cooldown_seconds: float = 30.0  # per camera + zone + item
+    voice_dir: Path = APP_DIR / "assets" / "voice"
+
     @model_validator(mode="after")
     def _resolve(self) -> "Settings":
         if not self.data_dir.is_absolute():
             self.data_dir = (APP_DIR / self.data_dir).resolve()
         if not self.cameras_file.is_absolute():
             self.cameras_file = (APP_DIR / self.cameras_file).resolve()
+        if not self.voice_dir.is_absolute():
+            self.voice_dir = (APP_DIR / self.voice_dir).resolve()
         if not self.model_path.is_absolute():
             self.model_path = (APP_DIR / self.model_path).resolve()
         if not self.model_path.exists() and DEFAULT_MODEL_PATH.exists():
@@ -121,6 +134,14 @@ class Settings(BaseSettings):
     @property
     def email_configured(self) -> bool:
         return self.email_enabled and all([self.smtp_host, self.smtp_user, self.smtp_pass, self.alert_to])
+
+    @property
+    def telegram_chats(self) -> List[str]:
+        return [c.strip() for c in self.telegram_chat_ids.split(",") if c.strip()]
+
+    @property
+    def telegram_configured(self) -> bool:
+        return self.telegram_enabled and bool(self.telegram_token) and bool(self.telegram_chats)
 
     def ensure_dirs(self) -> None:
         for d in (self.data_dir, self.snapshots_dir, self.live_dir, self.logs_dir):
